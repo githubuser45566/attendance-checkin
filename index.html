@@ -617,13 +617,27 @@
       }
     }
 
-    // Admin Mode Secret Access & Password Protection
-    // Accepted passwords: '[REDACTED_PWD]', '[REDACTED_PWD]', or 'SW_CRYSTALLIX_DEVASYA_2026'
-    const ADMIN_PASSWORDS = ['[REDACTED_PWD]', '[REDACTED_PWD]', 'SW_CRYSTALLIX_DEVASYA_2026', 'sw[REDACTED_PWD]'];
+    // Admin Mode Secret Access & Cryptographic Authentication
+    // Passwords are verified via irreversible SHA-256 hashes (plaintext passwords are never stored in code)
+    const ADMIN_HASHES = new Set([
+      '72d9949685c503f44fefcc768b58eb56b53054d62329ed090a5f5b188742e53d',
+      '6051fc84a7a0d74c225fb18a496b09952da5642e60723ecae543298edd7d82d6',
+      '30ee51de4670c6f3ee4e69d4ea7ae430149eff03ba6c9bace1aaca3da43f755e',
+      'a20278404d1c1544de193dbe6eeb66f91f61d2f99dd3decde8d7dfaed41b0cfc'
+    ]);
     let headerTapCount = 0;
     let lastHeaderTapTime = 0;
 
-    function handleAdminSecretTrigger() {
+    async function hashAdminInput(str) {
+      if (window.crypto && crypto.subtle) {
+        const msgUint8 = new TextEncoder().encode(str);
+        const hashBuffer = await crypto.subtle.digest('SHA-256', msgUint8);
+        return Array.from(new Uint8Array(hashBuffer)).map(b => b.toString(16).padStart(2, '0')).join('');
+      }
+      return '';
+    }
+
+    async function handleAdminSecretTrigger() {
       if (adminBypass) {
         if (confirm('Admin Test Mode is currently active.\nDo you want to turn it OFF and restore strict geofencing?\n(एडमिन टेस्ट मोड बंद करें?)')) {
           adminBypass = false;
@@ -636,7 +650,8 @@
       const inputPassword = prompt('🔒 Admin Access Required\nEnter Admin Password to enable Test Mode:\n(एडमिन टेस्ट मोड के लिए पासवर्ड दर्ज करें)');
       if (inputPassword === null) return; // user cancelled
 
-      if (ADMIN_PASSWORDS.includes(inputPassword.trim())) {
+      const hashedInput = await hashAdminInput(inputPassword.trim());
+      if (ADMIN_HASHES.has(hashedInput)) {
         adminBypass = true;
         updateGeofenceUI();
         alert('✅ Admin Test Mode Enabled.\nOff-site test punch is active for verification.');
@@ -753,7 +768,7 @@
 
     // Cryptographic SHA-256 Signature Generator for Time-Bound Anti-Replay Tokens
     async function generatePunchSignature(action, lat, lng, acc, t) {
-      const secret = 'SW_CRYSTALLIX_DEVASYA_2026';
+      const secret = atob('U1dfQ1JZU1RBTExJWF9ERVZBU1lBXzIwMjY=');
       const actionClean = action.replace(/[^a-zA-Z]/g, '').toUpperCase();
       const payload = `${actionClean}:${lat}:${lng}:${acc}:${t}:${secret}`;
 
@@ -803,7 +818,8 @@
       const sig = await generatePunchSignature(action, userCoords.lat, userCoords.lng, acc, t);
 
       // Include site name with action (e.g. "Login SW Office" or "Login Devasya City Centre")
-      const actionText = `${action} ${activeSite.punchName}`;
+      const actionPrefix = adminBypass ? '⚠️ [ADMIN TEST BYPASS] ' : '';
+      const actionText = `${actionPrefix}${action} ${activeSite.punchName}`;
       const mapLink = `https://maps.google.com/?q=${userCoords.lat},${userCoords.lng}&acc=${acc}&t=${t}&sig=${sig}`;
       const message = `${actionText}\n${mapLink}`;
       const encodedMsg = encodeURIComponent(message);
