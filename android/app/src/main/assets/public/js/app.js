@@ -1,8 +1,8 @@
-// Smart Attendance Native App Controller v1.0.1 (Pilot Test)
-// Features: Group-Restricted Mobile OTP Login, In-App Admin Shift Console, Live Duty Timer, GPS Geofencing
+// Smart Attendance Native App Controller v1.0.2 (Permanent Static Domain)
+// Features: Permanent Ngrok Tunnel, Group-Restricted Mobile OTP Login, In-App Admin Shift Console, Live Duty Timer, GPS Geofencing
 
-const APP_VERSION = '1.0.1';
-const PRIMARY_API = 'https://strict-baking-devel-muscle.trycloudflare.com';
+const APP_VERSION = '1.0.2';
+const PRIMARY_API = 'https://upbeat-greedily-rewire.ngrok-free.dev';
 const LOCAL_API = 'http://192.168.1.41:5055';
 const WA_TARGET_GROUP_JID = '120363424096526663@g.us';
 
@@ -64,16 +64,19 @@ class AttendanceApp {
     this.checkForUpdates();
   }
 
-  // --- API SERVER RESOLUTION (Cloudflare Tunnel + LAN Fallback) ---
+  // --- API SERVER RESOLUTION (Permanent Ngrok Static Domain + LAN Fallback) ---
   async resolveApiServer() {
     try {
       const controller = new AbortController();
       const id = setTimeout(() => controller.abort(), 2000);
-      const res = await fetch(`${PRIMARY_API}/api/app/version`, { signal: controller.signal });
+      const res = await fetch(`${PRIMARY_API}/api/app/version`, {
+        headers: { 'ngrok-skip-browser-warning': 'true' },
+        signal: controller.signal
+      });
       clearTimeout(id);
       if (res.ok) {
         this.apiBase = PRIMARY_API;
-        console.log('🌐 Connected to Cloudflare Primary API:', this.apiBase);
+        console.log('🌐 Connected to Ngrok Permanent Static API:', this.apiBase);
         return;
       }
     } catch (e) {
@@ -83,7 +86,10 @@ class AttendanceApp {
     try {
       const controller = new AbortController();
       const id = setTimeout(() => controller.abort(), 1500);
-      const res = await fetch(`${LOCAL_API}/api/app/version`, { signal: controller.signal });
+      const res = await fetch(`${LOCAL_API}/api/app/version`, {
+        headers: { 'ngrok-skip-browser-warning': 'true' },
+        signal: controller.signal
+      });
       clearTimeout(id);
       if (res.ok) {
         this.apiBase = LOCAL_API;
@@ -177,7 +183,7 @@ class AttendanceApp {
     try {
       const res = await fetch(`${this.apiBase}/api/auth/send-otp`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
         body: JSON.stringify({ phone, deviceId: this.deviceId })
       });
 
@@ -223,7 +229,7 @@ class AttendanceApp {
     try {
       const res = await fetch(`${this.apiBase}/api/auth/verify-otp`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
         body: JSON.stringify({ phone, otp, deviceId: this.deviceId })
       });
 
@@ -571,7 +577,7 @@ class AttendanceApp {
       const id = setTimeout(() => controller.abort(), 4000);
       const response = await fetch(`${this.apiBase}/api/attendance/punch`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
         body: JSON.stringify(payload),
         signal: controller.signal
       });
@@ -771,10 +777,13 @@ class AttendanceApp {
 
   async checkForUpdates() {
     try {
-      const res = await fetch(`${this.apiBase}/api/app/version?current=${APP_VERSION}`);
+      const res = await fetch(`${this.apiBase}/api/app/version?current=${APP_VERSION}`, {
+        headers: { 'ngrok-skip-browser-warning': 'true' }
+      });
       if (!res.ok) return;
       const data = await res.json();
       if (data && data.hasUpdate && data.latestVersion !== APP_VERSION) {
+        this.latestApkUrl = data.apkDownloadUrl || `${this.apiBase}/downloads/attendance-latest.apk`;
         document.getElementById('update-modal-title').innerText = `New Update v${data.latestVersion} Available!`;
         document.getElementById('update-modal-notes').innerText = data.releaseNotes || 'New features and improvements.';
         document.getElementById('update-version-tag').innerText = `Version: v${data.latestVersion}`;
@@ -788,7 +797,8 @@ class AttendanceApp {
   }
 
   startUpdateDownload() {
-    window.location.href = `${this.apiBase}/downloads/attendance-latest.apk`;
+    const url = this.latestApkUrl || `${this.apiBase}/downloads/attendance-latest.apk`;
+    window.open(url, '_system') || (window.location.href = url);
   }
 }
 
