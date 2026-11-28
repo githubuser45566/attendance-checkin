@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Smart Attendance</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body class="theme-sw">
+
+  <div class="app-wrapper">
+
+    <!-- 1. ONBOARDING SCREEN (Option B: First Launch Company Selection) -->
+    <div id="screen-onboarding" class="screen" style="display: none;">
+      <div class="onboarding-header">
+        <div class="app-icon-circle">🏢</div>
+        <h1>Smart Attendance</h1>
+        <p>Official Mobile Attendance System</p>
+      </div>
+
+      <div class="onboarding-card">
+        <h2>Select Organization (कंपनी चुनें)</h2>
+        <p class="subtext">Choose your employer organization to configure sites and duty hours:</p>
+
+        <div class="company-options">
+          <label class="company-card" data-org="sic">
+            <input type="radio" name="org-choice" value="sic">
+            <div class="company-info">
+              <span class="company-badge badge-sic">SIC Technology</span>
+              <span class="company-desc">NPCL Sites (KP1, KP2, KP3, KP4, Sigma-4, Dadha, Surajpur)</span>
+            </div>
+            <div class="radio-check">✓</div>
+          </label>
+
+          <label class="company-card active" data-org="sw">
+            <input type="radio" name="org-choice" value="sw" checked>
+            <div class="company-info">
+              <span class="company-badge badge-sw">Stitch Waste</span>
+              <span class="company-desc">SW Office (Chander Vihar) & Devasya City Centre</span>
+            </div>
+            <div class="radio-check">✓</div>
+          </label>
+        </div>
+
+        <div class="employee-select-group">
+          <label for="select-employee" class="input-label">Select Your Name (अपना नाम चुनें):</label>
+          <select id="select-employee" class="form-select">
+            <option value="">-- Choose Employee --</option>
+          </select>
+        </div>
+
+        <div class="device-bind-notice">
+          🔒 <strong>Device Binding Notice:</strong> This device will be permanently locked to your attendance profile to prevent proxy punching.
+        </div>
+
+        <button type="button" id="btn-save-onboarding" class="btn-primary" disabled>
+          Continue to Attendance (आगे बढ़ें)
+        </button>
+      </div>
+    </div>
+
+    <!-- 2. MAIN ATTENDANCE DASHBOARD -->
+    <div id="screen-dashboard" class="screen">
+      <!-- Top App Bar -->
+      <header class="app-bar">
+        <div class="app-branding">
+          <span class="org-indicator" id="dash-org-badge">Stitch Waste</span>
+          <span class="employee-name" id="dash-emp-name">Loading...</span>
+        </div>
+        <div class="app-actions">
+          <button type="button" id="btn-open-settings" class="icon-btn" title="Settings">⚙️</button>
+        </div>
+      </header>
+
+      <!-- Live Clock Card -->
+      <div class="card time-card">
+        <div class="clock-display" id="dash-live-clock">--:--:--</div>
+        <div class="date-display" id="dash-live-date">Loading...</div>
+      </div>
+
+      <!-- Workplace Geofence & GPS Card -->
+      <div class="card geo-card" id="dash-geo-card">
+        <div class="geo-header">
+          <span class="geo-icon" id="dash-geo-icon">🛰️</span>
+          <div class="geo-details">
+            <div class="geo-site-title" id="dash-site-title">Detecting Satellite GPS...</div>
+            <div class="geo-site-desc" id="dash-site-desc">Acquiring accurate hardware coordinates</div>
+          </div>
+        </div>
+        <div class="geo-footer">
+          <span class="accuracy-pill" id="dash-gps-pill">🛰️ Waiting for GPS...</span>
+          <button type="button" class="btn-retry-gps" id="btn-retry-gps" onclick="app.refreshLocation()">🔄 Refresh GPS</button>
+        </div>
+      </div>
+
+      <!-- Live Shift Duty Card (Core Feature!) -->
+      <div class="card duty-card" id="dash-duty-card">
+        <div class="duty-header">
+          <span class="duty-status-badge" id="dash-duty-badge">⚪ NOT PUNCHED IN</span>
+          <span class="duty-schedule" id="dash-duty-schedule">Shift: --:-- to --:--</span>
+        </div>
+
+        <div class="duty-body" id="dash-duty-body">
+          <!-- Inactive shift display -->
+          <div id="duty-inactive-view">
+            <p class="duty-prompt">Ready to begin your work shift? Tap <strong>PUNCH IN</strong> when at the workplace.</p>
+          </div>
+
+          <!-- Active shift live timer display -->
+          <div id="duty-active-view" style="display: none;">
+            <div class="elapsed-timer-label">ACTIVE DUTY DURATION (कार्य समय)</div>
+            <div class="elapsed-timer" id="dash-elapsed-timer">00h 00m 00s</div>
+            <div class="login-meta" id="dash-login-meta">Punched in at: --:--</div>
+
+            <!-- Dynamic Policy Zone Meter -->
+            <div class="policy-zone-meter">
+              <div class="policy-progress-bar">
+                <div class="progress-fill" id="duty-progress-fill" style="width: 0%;"></div>
+              </div>
+              <div class="policy-zone-labels">
+                <span class="zone-mark red">0h (No Pay)</span>
+                <span class="zone-mark yellow">4h (Half Day)</span>
+                <span class="zone-mark orange">7h (Early)</span>
+                <span class="zone-mark green">8h+ (Full)</span>
+              </div>
+            </div>
+
+            <!-- Current Policy Badge -->
+            <div class="current-tier-pill" id="dash-tier-pill">
+              🔴 Under 4h: No Pay Zone
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Action Punch Buttons -->
+      <div class="punch-btn-group">
+        <button type="button" class="btn-punch btn-punch-in" id="btn-punch-in" disabled onclick="app.requestPunch('LOGIN')">
+          <span class="btn-icon">🟢</span>
+          <span class="btn-text">
+            <strong>PUNCH IN / लॉगिन</strong>
+            <small>Start Work Shift</small>
+          </span>
+        </button>
+
+        <button type="button" class="btn-punch btn-punch-out" id="btn-punch-out" disabled onclick="app.requestPunch('LOGOUT')">
+          <span class="btn-icon">🔴</span>
+          <span class="btn-text">
+            <strong>PUNCH OUT / लॉगआउट</strong>
+            <small>End Work Shift</small>
+          </span>
+        </button>
+      </div>
+
+      <footer class="app-footer">
+        <span id="dash-device-id">Device: Registered</span> • <span id="dash-app-version">v1.0.0</span>
+      </footer>
+    </div>
+
+    <!-- 3. INTERACTIVE PUNCH OUT WARNING MODAL -->
+    <div id="modal-warning" class="modal-overlay" style="display: none;">
+      <div class="modal-sheet">
+        <div class="modal-icon-badge" id="modal-icon">⚠️</div>
+        <h3 class="modal-title" id="modal-title">Shift Duration Notice</h3>
+        <p class="modal-message" id="modal-message">Warning text</p>
+
+        <div class="modal-stat-box">
+          <div class="stat-label">Total Logged Duty (कुल कार्य समय):</div>
+          <div class="stat-value" id="modal-elapsed-value">0h 00m</div>
+          <div class="stat-tier" id="modal-tier-tag">Category: Half Day</div>
+        </div>
+
+        <div class="modal-action-buttons">
+          <button type="button" class="modal-btn btn-cancel" onclick="app.closeModal()">
+            ❌ Cancel (ड्यूटी जारी रखें)
+          </button>
+          <button type="button" class="modal-btn btn-confirm" id="modal-confirm-btn">
+            ⚠️ Confirm Punch Out (लॉगआउट करें)
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. AUTO-UPDATE NOTIFICATION MODAL -->
+    <div id="modal-update" class="modal-overlay" style="display: none;">
+      <div class="modal-sheet">
+        <div class="modal-icon-badge update-icon">🚀</div>
+        <h3 class="modal-title" id="update-modal-title">New Update Available!</h3>
+        <p class="modal-message" id="update-modal-notes">A new version of Smart Attendance is available with performance improvements.</p>
+        <div class="update-version-tag" id="update-version-tag">Version: v1.1.0</div>
+
+        <div class="update-progress-container" id="update-progress-container" style="display: none;">
+          <div class="update-progress-bar">
+            <div class="update-progress-fill" id="update-progress-fill" style="width: 0%;"></div>
+          </div>
+          <div class="update-progress-text" id="update-progress-text">Downloading: 0%</div>
+        </div>
+
+        <div class="modal-action-buttons">
+          <button type="button" class="modal-btn btn-cancel" id="btn-update-later" onclick="app.closeUpdateModal()">
+            Later
+          </button>
+          <button type="button" class="modal-btn btn-update" id="btn-update-now" onclick="app.startUpdateDownload()">
+            ⬇️ Update Now (अभी अपडेट करें)
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5. SETTINGS MODAL -->
+    <div id="modal-settings" class="modal-overlay" style="display: none;">
+      <div class="modal-sheet">
+        <h3>Settings (सेटिंग्स)</h3>
+        <p class="subtext">Manage organization and device binding</p>
+
+        <div class="settings-list">
+          <div class="settings-item">
+            <span class="label">Current Organization:</span>
+            <strong id="settings-current-org">Stitch Waste</strong>
+          </div>
+          <div class="settings-item">
+            <span class="label">Registered Employee:</span>
+            <strong id="settings-current-emp">Tarun</strong>
+          </div>
+          <div class="settings-item">
+            <span class="label">App Version:</span>
+            <span id="settings-version">v1.0.0 (Latest)</span>
+          </div>
+        </div>
+
+        <div class="settings-buttons">
+          <button type="button" class="modal-btn btn-secondary" onclick="app.openOnboarding()">
+            🏢 Switch Organization / Re-register
+          </button>
+          <button type="button" class="modal-btn btn-cancel" onclick="app.closeSettings()">
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script src="js/app.js"></script>
+</body>
+</html>

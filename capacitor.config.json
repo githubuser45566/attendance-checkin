@@ -1,0 +1,16 @@
+{
+  "appId": "com.crystallix.attendance",
+  "appName": "Smart Attendance",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1500,
+      "backgroundColor": "#0A2540"
+    }
+  }
+}
