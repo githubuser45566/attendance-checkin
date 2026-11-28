@@ -709,3 +709,148 @@ body {
   gap: 8px;
   margin-top: 10px;
 }
+
+/* --- Dedicated Admin Dashboard & Modals --- */
+#screen-admin-dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.admin-header-card {
+  background: linear-gradient(135deg, #1E3A8A, #2563EB);
+  color: white;
+  border-radius: var(--radius);
+  padding: 16px;
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.2);
+}
+
+.admin-stat-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px;
+  margin-top: 12px;
+  text-align: center;
+}
+
+.admin-stat-box {
+  background: rgba(255, 255, 255, 0.15);
+  padding: 10px 6px;
+  border-radius: 10px;
+  backdrop-filter: blur(4px);
+}
+
+.admin-stat-value {
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.admin-stat-label {
+  font-size: 11px;
+  opacity: 0.9;
+  margin-top: 2px;
+}
+
+.admin-actions-bar {
+  display: flex;
+  gap: 8px;
+}
+
+.admin-emp-card {
+  background: #FFFFFF;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+  margin-bottom: 12px;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+}
+
+.admin-emp-card:last-child {
+  margin-bottom: 0;
+}
+
+.admin-emp-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.admin-emp-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.admin-emp-phone {
+  font-family: monospace;
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.admin-meta-grid {
+  margin-top: 10px;
+  font-size: 12px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  background: #F9FAFB;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #F3F4F6;
+}
+
+.admin-card-actions {
+  margin-top: 10px;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.btn-admin-action {
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #FFFFFF;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.btn-admin-action:hover {
+  background: #F3F4F6;
+}
+
+.btn-admin-action.danger {
+  color: var(--danger);
+  border-color: #FCA5A5;
+  background: #FEF2F2;
+}
+
+.badge-tag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.badge-sic-tag {
+  background: rgba(10, 37, 64, 0.1);
+  color: #0A2540;
+}
+
+.badge-sw-tag {
+  background: rgba(5, 150, 105, 0.1);
+  color: #059669;
+}
+
+.badge-admin-role {
+  background: rgba(124, 58, 237, 0.1);
+  color: #7C3AED;
+}
+

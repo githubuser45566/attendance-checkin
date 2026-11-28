@@ -1,10 +1,11 @@
-// Smart Attendance Native App Controller v1.0.2 (Permanent Static Domain)
-// Features: Permanent Ngrok Tunnel, Group-Restricted Mobile OTP Login, In-App Admin Shift Console, Live Duty Timer, GPS Geofencing
+// Smart Attendance Native App Controller v1.0.3 (Dedicated Admin App & Roster Authentication)
+// Features: Role-Based Routing (Admin/Employee), Roster OTP Login, Live Duty Timer, GPS Geofencing, Auto-Update
 
-const APP_VERSION = '1.0.2';
+const APP_VERSION = '1.0.3';
 const PRIMARY_API = 'https://upbeat-greedily-rewire.ngrok-free.dev';
 const LOCAL_API = 'http://192.168.1.41:5055';
 const WA_TARGET_GROUP_JID = '120363424096526663@g.us';
+const ADMIN_PHONES = ['9334057028', '9958360040'];
 
 // Workplace Sites Registry
 const SITES = {
@@ -31,7 +32,8 @@ class AttendanceApp {
     this.dutyTimerInterval = null;
     this.secretTapCount = 0;
     this.lastSecretTap = 0;
-    this.adminToken = sessionStorage.getItem('app_admin_pin') || '';
+    this.adminToken = sessionStorage.getItem('app_admin_pin') || '2026';
+    this.cachedRoster = [];
   }
 
   async init() {
@@ -44,9 +46,16 @@ class AttendanceApp {
     if (savedSession) {
       try {
         this.currentEmployee = JSON.parse(savedSession);
-        this.applyTheme(this.currentEmployee.company || 'sw');
-        this.renderDashboardHeader();
-        this.showDashboard();
+        const isAdmin = this.currentEmployee.role === 'admin' || ADMIN_PHONES.includes(this.currentEmployee.phone);
+        if (isAdmin) {
+          this.adminToken = this.currentEmployee.adminToken || sessionStorage.getItem('app_admin_pin') || '2026';
+          sessionStorage.setItem('app_admin_pin', this.adminToken);
+          this.showAdminDashboard();
+        } else {
+          this.applyTheme(this.currentEmployee.company || 'sw');
+          this.renderDashboardHeader();
+          this.showDashboard();
+        }
       } catch (e) {
         this.openOnboarding();
       }
@@ -79,9 +88,7 @@ class AttendanceApp {
         console.log('🌐 Connected to Ngrok Permanent Static API:', this.apiBase);
         return;
       }
-    } catch (e) {
-      // Primary tunnel timed out, check LAN fallback
-    }
+    } catch (e) {}
 
     try {
       const controller = new AbortController();
@@ -109,7 +116,7 @@ class AttendanceApp {
     const devEl = document.getElementById('dash-device-id');
     if (devEl) devEl.innerText = `Device: ${this.deviceId.slice(0, 12)}`;
     const verEl = document.getElementById('dash-app-version');
-    if (verEl) verEl.innerText = `v${APP_VERSION} (Pilot)`;
+    if (verEl) verEl.innerText = `v${APP_VERSION}`;
   }
 
   // --- THEME & DASHBOARD RENDERING ---
@@ -127,7 +134,7 @@ class AttendanceApp {
     orgBadge.innerText = isSic ? 'SIC Technology' : 'Stitch Waste';
     orgBadge.className = isSic ? 'org-indicator badge-sic' : 'org-indicator badge-sw';
 
-    empName.innerText = this.currentEmployee.name;
+    empName.innerText = this.currentEmployee.name || 'Staff Member';
     const shiftStart = this.currentEmployee.shiftStart || '09:00';
     const shiftEnd = this.currentEmployee.shiftEnd || '18:00';
     shiftWin.innerText = `Shift: ${shiftStart} – ${shiftEnd}`;
@@ -145,16 +152,47 @@ class AttendanceApp {
 
   showDashboard() {
     document.getElementById('screen-onboarding').style.display = 'none';
+    document.getElementById('screen-admin-dashboard').style.display = 'none';
     document.getElementById('screen-dashboard').style.display = 'flex';
+
+    const isAdmin = this.currentEmployee && (this.currentEmployee.role === 'admin' || ADMIN_PHONES.includes(this.currentEmployee.phone));
+    const banner = document.getElementById('admin-punch-banner');
+    if (banner) banner.style.display = isAdmin ? 'flex' : 'none';
+    const settingsAdminOpt = document.getElementById('settings-admin-option');
+    if (settingsAdminOpt) settingsAdminOpt.style.display = isAdmin ? 'block' : 'none';
+  }
+
+  showAdminDashboard() {
+    document.getElementById('screen-onboarding').style.display = 'none';
+    document.getElementById('screen-dashboard').style.display = 'none';
+    document.getElementById('screen-admin-dashboard').style.display = 'flex';
+
+    if (this.currentEmployee) {
+      const headerTitle = document.getElementById('admin-header-title');
+      if (headerTitle) headerTitle.innerText = this.currentEmployee.name || 'Admin Console';
+      const headerPhone = document.getElementById('admin-header-phone');
+      if (headerPhone) headerPhone.innerText = `+91 ${this.currentEmployee.phone}`;
+    }
+
+    this.loadAdminDashboardRoster();
+  }
+
+  switchToEmployeePunchView() {
+    if (this.currentEmployee) {
+      this.applyTheme(this.currentEmployee.company || 'sw');
+      this.renderDashboardHeader();
+    }
+    this.showDashboard();
   }
 
   openOnboarding() {
     document.getElementById('screen-dashboard').style.display = 'none';
+    document.getElementById('screen-admin-dashboard').style.display = 'none';
     document.getElementById('screen-onboarding').style.display = 'flex';
     this.resetAuthStep();
   }
 
-  // --- TWO-STEP WHATSAPP GROUP RESTRICTED OTP LOGIN ---
+  // --- TWO-STEP ROSTER OTP LOGIN ---
   resetAuthStep() {
     document.getElementById('auth-step-phone').style.display = 'block';
     document.getElementById('auth-step-otp').style.display = 'none';
@@ -178,7 +216,7 @@ class AttendanceApp {
     }
 
     btn.disabled = true;
-    btn.innerText = '⏳ Verifying WhatsApp Group...';
+    btn.innerText = '⏳ Verifying Roster Authorization...';
 
     try {
       const res = await fetch(`${this.apiBase}/api/auth/send-otp`, {
@@ -196,8 +234,8 @@ class AttendanceApp {
         document.getElementById('otp-phone-label').innerText = `We sent a 6-digit verification code to WhatsApp: +91 ${phone}`;
         document.getElementById('input-auth-otp').focus();
       } else {
-        // Access Denied / Group Restriction error
-        errBox.innerText = data.error || 'Access Denied: Mobile number is not in the Attendance WhatsApp group.';
+        // Access Denied (not in roster)
+        errBox.innerText = data.error || 'Access Denied: Mobile number is not registered in the employee roster.';
         errBox.style.display = 'block';
       }
     } catch (err) {
@@ -217,8 +255,8 @@ class AttendanceApp {
 
     errBox.style.display = 'none';
 
-    if (!otp || otp.length < 6) {
-      errBox.innerText = '⚠️ Please enter the full 6-digit OTP code sent to your WhatsApp.';
+    if (!otp || otp.length < 4) {
+      errBox.innerText = '⚠️ Please enter the verification code sent to your WhatsApp (or Admin PIN).';
       errBox.style.display = 'block';
       return;
     }
@@ -236,11 +274,24 @@ class AttendanceApp {
       const data = await res.json();
 
       if (res.ok && data.success && data.employee) {
-        this.currentEmployee = data.employee;
+        const isAdmin = data.role === 'admin' || data.isAdmin || ADMIN_PHONES.includes(phone);
+        this.currentEmployee = {
+          ...data.employee,
+          role: isAdmin ? 'admin' : 'employee',
+          adminToken: data.adminToken || '2026'
+        };
+
         localStorage.setItem('app_auth_session', JSON.stringify(this.currentEmployee));
-        this.applyTheme(this.currentEmployee.company || 'sw');
-        this.renderDashboardHeader();
-        this.showDashboard();
+
+        if (isAdmin) {
+          this.adminToken = this.currentEmployee.adminToken;
+          sessionStorage.setItem('app_admin_pin', this.adminToken);
+          this.showAdminDashboard();
+        } else {
+          this.applyTheme(this.currentEmployee.company || 'sw');
+          this.renderDashboardHeader();
+          this.showDashboard();
+        }
       } else {
         errBox.innerText = data.error || 'Invalid or expired OTP code. Please try again.';
         errBox.style.display = 'block';
@@ -263,6 +314,278 @@ class AttendanceApp {
     this.currentEmployee = null;
     this.closeSettings();
     this.openOnboarding();
+  }
+
+  // --- DEDICATED ADMIN DASHBOARD LOGIC ---
+  async loadAdminDashboardRoster() {
+    const listEl = document.getElementById('admin-dashboard-roster-list');
+    const countEl = document.getElementById('admin-roster-count');
+    const statEmp = document.getElementById('stat-total-emp');
+    const statDev = document.getElementById('stat-bound-devices');
+
+    if (listEl) listEl.innerHTML = '<p style="color: var(--text-muted); font-size: 13px; text-align: center; padding: 16px 0;">Loading roster from server...</p>';
+
+    try {
+      const res = await fetch(`${this.apiBase}/api/admin/employees`, {
+        headers: {
+          'Authorization': 'Bearer ' + (this.adminToken || '2026'),
+          'ngrok-skip-browser-warning': 'true'
+        }
+      });
+
+      if (!res.ok) {
+        if (listEl) listEl.innerHTML = '<p style="color: var(--danger); font-size: 13px; text-align: center;">❌ Unauthorized or server error. Check Admin PIN.</p>';
+        return;
+      }
+
+      const data = await res.json();
+      const employees = data.employees || [];
+      this.cachedRoster = employees;
+
+      const totalEmployees = employees.length;
+      const boundCount = employees.filter(e => Boolean(e.boundDeviceId)).length;
+
+      if (statEmp) statEmp.innerText = String(totalEmployees);
+      if (statDev) statDev.innerText = String(boundCount);
+      if (countEl) countEl.innerText = `${totalEmployees} Registered`;
+
+      if (!employees.length) {
+        if (listEl) listEl.innerHTML = '<p style="color: var(--text-muted); font-size: 13px; text-align: center;">No employees configured in roster.</p>';
+        return;
+      }
+
+      listEl.innerHTML = employees.map(emp => {
+        const isAdmin = ADMIN_PHONES.includes(emp.phone) || emp.role === 'admin';
+        const isSic = emp.company === 'sic';
+        const compBadge = isAdmin ? '👑 Admin' : (isSic ? 'SIC Technology' : 'Stitch Waste');
+        const badgeClass = isAdmin ? 'badge-admin-role' : (isSic ? 'badge-sic-tag' : 'badge-sw-tag');
+        const boundInfo = emp.boundDeviceId ? `${emp.boundDeviceId.slice(0, 10)}...` : 'Unbound';
+
+        return `
+          <div class="admin-emp-card">
+            <div class="admin-emp-header">
+              <div>
+                <div class="admin-emp-name">${emp.name}</div>
+                <div class="admin-emp-phone">+91 ${emp.phone}</div>
+              </div>
+              <span class="badge-tag ${badgeClass}">${compBadge}</span>
+            </div>
+            <div class="admin-meta-grid">
+              <div>⏰ Shift: <strong>${emp.shiftStart || '09:00'} – ${emp.shiftEnd || '18:00'}</strong></div>
+              <div>📍 Site: <strong>${emp.assignedSite || 'SW_Office'}</strong></div>
+              <div>📱 Bound: <span style="font-family: monospace;">${boundInfo}</span></div>
+              <div>WA Status: <strong>${emp.inWhatsAppGroup ? '🟢 In Group' : '⚪ Bot Broadcast'}</strong></div>
+            </div>
+            <div class="admin-card-actions">
+              <button type="button" class="btn-admin-action" onclick="app.openEditShiftModal('${emp.phone}')">
+                ✏️ Edit Shift
+              </button>
+              ${emp.boundDeviceId ? `
+                <button type="button" class="btn-admin-action danger" onclick="app.unlinkAdminDevice('${emp.phone}')">
+                  🔄 Unlink Device
+                </button>
+              ` : ''}
+              ${!isAdmin ? `
+                <button type="button" class="btn-admin-action danger" onclick="app.deleteAdminEmployee('${emp.phone}', '${emp.name.replace(/'/g, "\\'")}')">
+                  🗑️ Delete
+                </button>
+              ` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    } catch (e) {
+      if (listEl) listEl.innerHTML = '<p style="color: var(--danger); font-size: 13px; text-align: center;">Failed to load roster. Check server connection.</p>';
+    }
+  }
+
+  // --- MODAL: ADD EMPLOYEE ---
+  openAddEmployeeModal() {
+    document.getElementById('add-emp-name').value = '';
+    document.getElementById('add-emp-phone').value = '';
+    document.getElementById('add-emp-company').value = 'sw';
+    document.getElementById('add-emp-start').value = '09:00';
+    document.getElementById('add-emp-end').value = '18:00';
+    document.getElementById('add-emp-site').value = 'SW_Office';
+    document.getElementById('add-emp-error').style.display = 'none';
+    document.getElementById('modal-add-employee').style.display = 'flex';
+  }
+
+  closeAddEmployeeModal() {
+    document.getElementById('modal-add-employee').style.display = 'none';
+  }
+
+  async saveNewEmployee() {
+    const name = (document.getElementById('add-emp-name').value || '').trim();
+    const phone = (document.getElementById('add-emp-phone').value || '').replace(/\D/g, '').slice(-10);
+    const company = document.getElementById('add-emp-company').value;
+    const shiftStart = (document.getElementById('add-emp-start').value || '09:00').trim();
+    const shiftEnd = (document.getElementById('add-emp-end').value || '18:00').trim();
+    const assignedSite = document.getElementById('add-emp-site').value;
+    const errBox = document.getElementById('add-emp-error');
+
+    errBox.style.display = 'none';
+
+    if (!name) {
+      errBox.innerText = '⚠️ Please enter employee full name.';
+      errBox.style.display = 'block';
+      return;
+    }
+
+    if (!phone || phone.length < 10) {
+      errBox.innerText = '⚠️ Please enter a valid 10-digit mobile number.';
+      errBox.style.display = 'block';
+      return;
+    }
+
+    try {
+      const res = await fetch(`${this.apiBase}/api/admin/employees`, {
+        method: 'POST',
+        headers: {
+          'Authorization': 'Bearer ' + (this.adminToken || '2026'),
+          'Content-Type': 'application/json',
+          'ngrok-skip-browser-warning': 'true'
+        },
+        body: JSON.stringify({
+          name,
+          phone,
+          company,
+          shiftStart,
+          shiftEnd,
+          assignedSite,
+          active: true
+        })
+      });
+
+      if (res.ok) {
+        alert(`✅ Employee ${name} (+91 ${phone}) successfully registered in roster!`);
+        this.closeAddEmployeeModal();
+        this.loadAdminDashboardRoster();
+      } else {
+        const data = await res.json();
+        errBox.innerText = data.error || 'Failed to save employee. Check admin permissions.';
+        errBox.style.display = 'block';
+      }
+    } catch (e) {
+      errBox.innerText = '⚠️ Server connection error while saving employee.';
+      errBox.style.display = 'block';
+    }
+  }
+
+  // --- MODAL: EDIT EMPLOYEE SHIFT & SITE ---
+  openEditShiftModal(phone) {
+    const emp = this.cachedRoster.find(e => e.phone === phone);
+    if (!emp) return;
+
+    document.getElementById('edit-shift-phone').value = emp.phone;
+    document.getElementById('edit-shift-name').value = emp.name;
+    document.getElementById('edit-shift-company').value = emp.company || 'sw';
+    document.getElementById('edit-shift-start').value = emp.shiftStart || '09:00';
+    document.getElementById('edit-shift-end').value = emp.shiftEnd || '18:00';
+    document.getElementById('edit-shift-site').value = emp.assignedSite || 'SW_Office';
+    document.getElementById('edit-shift-subtitle').innerText = `Configuring hours for ${emp.name} (+91 ${emp.phone})`;
+    document.getElementById('edit-shift-error').style.display = 'none';
+
+    document.getElementById('modal-edit-shift').style.display = 'flex';
+  }
+
+  closeEditShiftModal() {
+    document.getElementById('modal-edit-shift').style.display = 'none';
+  }
+
+  async saveShiftEdit() {
+    const phone = document.getElementById('edit-shift-phone').value;
+    const name = document.getElementById('edit-shift-name').value;
+    const company = document.getElementById('edit-shift-company').value;
+    const shiftStart = (document.getElementById('edit-shift-start').value || '09:00').trim();
+    const shiftEnd = (document.getElementById('edit-shift-end').value || '18:00').trim();
+    const assignedSite = document.getElementById('edit-shift-site').value;
+    const errBox = document.getElementById('edit-shift-error');
+
+    errBox.style.display = 'none';
+
+    try {
+      const res = await fetch(`${this.apiBase}/api/admin/employees`, {
+        method: 'POST',
+        headers: {
+          'Authorization': 'Bearer ' + (this.adminToken || '2026'),
+          'Content-Type': 'application/json',
+          'ngrok-skip-browser-warning': 'true'
+        },
+        body: JSON.stringify({
+          phone,
+          name,
+          company,
+          shiftStart,
+          shiftEnd,
+          assignedSite,
+          active: true
+        })
+      });
+
+      if (res.ok) {
+        alert(`✅ Shift updated successfully for ${name} (${shiftStart} – ${shiftEnd})!`);
+        this.closeEditShiftModal();
+        this.loadAdminDashboardRoster();
+      } else {
+        const data = await res.json();
+        errBox.innerText = data.error || 'Failed to update shift.';
+        errBox.style.display = 'block';
+      }
+    } catch (e) {
+      errBox.innerText = '⚠️ Server connection error while updating shift.';
+      errBox.style.display = 'block';
+    }
+  }
+
+  async unlinkAdminDevice(phone) {
+    if (!confirm(`Are you sure you want to unlink the hardware device for +91 ${phone}? The employee can log in on a new phone.`)) return;
+
+    try {
+      const res = await fetch(`${this.apiBase}/api/admin/reset-device`, {
+        method: 'POST',
+        headers: {
+          'Authorization': 'Bearer ' + (this.adminToken || '2026'),
+          'Content-Type': 'application/json',
+          'ngrok-skip-browser-warning': 'true'
+        },
+        body: JSON.stringify({ phone })
+      });
+
+      if (res.ok) {
+        alert(`✅ Device unlinked! Employee +91 ${phone} can now bind a new device.`);
+        this.loadAdminDashboardRoster();
+      } else {
+        alert('Failed to unlink device. Please check server authorization.');
+      }
+    } catch (e) {
+      alert('Error unlinking device. Check internet connection.');
+    }
+  }
+
+  async deleteAdminEmployee(phone, name) {
+    if (!confirm(`⚠️ Are you sure you want to DELETE ${name} (+91 ${phone}) from the attendance roster? They will no longer be able to log in or punch attendance.`)) return;
+
+    try {
+      const res = await fetch(`${this.apiBase}/api/admin/delete-employee`, {
+        method: 'POST',
+        headers: {
+          'Authorization': 'Bearer ' + (this.adminToken || '2026'),
+          'Content-Type': 'application/json',
+          'ngrok-skip-browser-warning': 'true'
+        },
+        body: JSON.stringify({ phone })
+      });
+
+      if (res.ok) {
+        alert(`🗑️ Employee ${name} (+91 ${phone}) has been removed from the roster.`);
+        this.loadAdminDashboardRoster();
+      } else {
+        alert('Failed to delete employee from server.');
+      }
+    } catch (e) {
+      alert('Error deleting employee. Check internet connection.');
+    }
   }
 
   // --- LIVE CLOCK ---
@@ -290,6 +613,8 @@ class AttendanceApp {
     const badge = document.getElementById('geofence-badge');
     const title = document.getElementById('geo-title');
     const desc = document.getElementById('geo-distance');
+
+    if (!badge || !desc) return;
 
     badge.className = 'geofence-badge badge-warning';
     badge.innerText = '⏳ ACQUIRING GPS FIX';
@@ -327,7 +652,7 @@ class AttendanceApp {
     const title = document.getElementById('geo-title');
     const desc = document.getElementById('geo-distance');
 
-    if (!this.userCoords) return;
+    if (!this.userCoords || !badge) return;
 
     let nearestSite = null;
     let minDistance = Infinity;
@@ -350,12 +675,12 @@ class AttendanceApp {
     if (this.isInsideGeofence) {
       badge.className = 'geofence-badge badge-success';
       badge.innerText = '🟢 PLANT BOUNDARY VERIFIED';
-      title.innerText = `Verified On-Site: ${nearestSite.shortName}`;
+      if (title) title.innerText = `Verified On-Site: ${nearestSite.shortName}`;
       desc.innerText = `कार्यस्थल सीमा के भीतर (~${distStr} away, limit: ${allowedRadius}m). Hardware GPS verified.`;
     } else {
       badge.className = 'geofence-badge badge-danger';
       badge.innerText = '🔴 OUTSIDE WORKPLACE AREA';
-      title.innerText = `Outside: ${nearestSite ? nearestSite.shortName : 'Workplace'}`;
+      if (title) title.innerText = `Outside: ${nearestSite ? nearestSite.shortName : 'Workplace'}`;
       desc.innerText = `You are ${distStr} away from site. Punch is strictly restricted within ${allowedRadius}m radius.`;
     }
 
@@ -397,11 +722,20 @@ class AttendanceApp {
   startDutyTimer() {
     if (this.dutyTimerInterval) clearInterval(this.dutyTimerInterval);
 
-    document.getElementById('duty-inactive-view').style.display = 'none';
-    document.getElementById('duty-active-view').style.display = 'block';
-    document.getElementById('dash-duty-badge').className = 'duty-status-badge active';
-    document.getElementById('dash-duty-badge').innerText = '🟢 DUTY ACTIVE';
-    document.getElementById('dash-login-meta').innerText = `Punched in at: ${this.activeShift.loginTimeStr} (${this.activeShift.siteName})`;
+    const inactView = document.getElementById('duty-inactive-view');
+    const actView = document.getElementById('duty-active-view');
+    const dutyBadge = document.getElementById('dash-duty-badge');
+    const loginMeta = document.getElementById('dash-login-meta');
+
+    if (inactView) inactView.style.display = 'none';
+    if (actView) actView.style.display = 'block';
+    if (dutyBadge) {
+      dutyBadge.className = 'duty-status-badge active';
+      dutyBadge.innerText = '🟢 DUTY ACTIVE';
+    }
+    if (loginMeta && this.activeShift) {
+      loginMeta.innerText = `Punched in at: ${this.activeShift.loginTimeStr} (${this.activeShift.siteName})`;
+    }
 
     const updateTimer = () => {
       if (!this.activeShift) return;
@@ -413,29 +747,33 @@ class AttendanceApp {
       const secs = totalSec % 60;
 
       const pad = n => String(n).padStart(2, '0');
-      document.getElementById('dash-elapsed-timer').innerText = `${pad(hours)}h ${pad(mins)}m ${pad(secs)}s`;
+      const timerEl = document.getElementById('dash-elapsed-timer');
+      if (timerEl) timerEl.innerText = `${pad(hours)}h ${pad(mins)}m ${pad(secs)}s`;
 
       const diffHours = diffMs / (1000 * 60 * 60);
       const progressPercent = Math.min(100, Math.round((diffHours / 8.0) * 100));
-      document.getElementById('duty-progress-fill').style.width = `${progressPercent}%`;
+      const progFill = document.getElementById('duty-progress-fill');
+      if (progFill) progFill.style.width = `${progressPercent}%`;
 
       const tierPill = document.getElementById('dash-tier-pill');
-      if (diffHours < 4.0) {
-        tierPill.className = 'current-tier-pill tier-nopay';
-        tierPill.innerText = '🔴 Under 4h: No Pay Zone (शून्य वेतन)';
-        document.getElementById('duty-progress-fill').style.background = '#DC2626';
-      } else if (diffHours < 7.0) {
-        tierPill.className = 'current-tier-pill tier-halfday';
-        tierPill.innerText = '🟡 4h – 7h: Half Day Zone (हाफ डे)';
-        document.getElementById('duty-progress-fill').style.background = '#D97706';
-      } else if (diffHours < 8.0) {
-        tierPill.className = 'current-tier-pill tier-early';
-        tierPill.innerText = '🟠 7h – 8h: Early Logout Warning Zone';
-        document.getElementById('duty-progress-fill').style.background = '#EA580C';
-      } else {
-        tierPill.className = 'current-tier-pill tier-full';
-        tierPill.innerText = '🟢 8h+: Full Shift Complete (पूरा दिन)';
-        document.getElementById('duty-progress-fill').style.background = '#059669';
+      if (tierPill && progFill) {
+        if (diffHours < 4.0) {
+          tierPill.className = 'current-tier-pill tier-nopay';
+          tierPill.innerText = '🔴 Under 4h: No Pay Zone (शून्य वेतन)';
+          progFill.style.background = '#DC2626';
+        } else if (diffHours < 7.0) {
+          tierPill.className = 'current-tier-pill tier-halfday';
+          tierPill.innerText = '🟡 4h – 7h: Half Day Zone (हाफ डे)';
+          progFill.style.background = '#D97706';
+        } else if (diffHours < 8.0) {
+          tierPill.className = 'current-tier-pill tier-early';
+          tierPill.innerText = '🟠 7h – 8h: Early Logout Warning Zone';
+          progFill.style.background = '#EA580C';
+        } else {
+          tierPill.className = 'current-tier-pill tier-full';
+          tierPill.innerText = '🟢 8h+: Full Shift Complete (पूरा दिन)';
+          progFill.style.background = '#059669';
+        }
       }
     };
 
@@ -449,16 +787,24 @@ class AttendanceApp {
     this.activeShift = null;
     localStorage.removeItem('app_active_shift');
 
-    document.getElementById('duty-inactive-view').style.display = 'block';
-    document.getElementById('duty-active-view').style.display = 'none';
-    document.getElementById('dash-duty-badge').className = 'duty-status-badge';
-    document.getElementById('dash-duty-badge').innerText = '⚪ NOT PUNCHED IN';
+    const inactView = document.getElementById('duty-inactive-view');
+    const actView = document.getElementById('duty-active-view');
+    const dutyBadge = document.getElementById('dash-duty-badge');
+
+    if (inactView) inactView.style.display = 'block';
+    if (actView) actView.style.display = 'none';
+    if (dutyBadge) {
+      dutyBadge.className = 'duty-status-badge';
+      dutyBadge.innerText = '⚪ NOT PUNCHED IN';
+    }
     this.updateButtonStates();
   }
 
   updateButtonStates() {
     const btnIn = document.getElementById('btn-punch-in');
     const btnOut = document.getElementById('btn-punch-out');
+
+    if (!btnIn || !btnOut) return;
 
     if (this.activeShift) {
       btnIn.disabled = true;
@@ -495,7 +841,6 @@ class AttendanceApp {
       if (diffHours < 4.0) {
         this.openWarningModal({
           icon: '🚨',
-          iconClass: 'danger',
           title: 'चेतावनी: 4 घंटे से कम ड्यूटी (No Pay Warning)',
           message: 'आप लॉगिन के 4 घंटे के भीतर लॉगआउट कर रहे हैं। 4 घंटे से कम ड्यूटी पर <strong>कोई वेतन नहीं (NO PAY / ABSENT)</strong> मान्य होगा। क्या आप फिर भी लॉगआउट करना चाहते हैं?',
           elapsed: hoursStr,
@@ -505,7 +850,6 @@ class AttendanceApp {
       } else if (diffHours < 7.0) {
         this.openWarningModal({
           icon: '⚠️',
-          iconClass: '',
           title: 'हाफ डे सूचना (Half Day Notice)',
           message: 'आपकी ड्यूटी 4 घंटे से अधिक किंतु 7 घंटे से कम हुई है। इस समय लॉगआउट करने पर <strong>हाफ डे (HALF DAY)</strong> गिना जाएगा।',
           elapsed: hoursStr,
@@ -515,7 +859,6 @@ class AttendanceApp {
       } else if (diffHours < 8.0) {
         this.openWarningModal({
           icon: '⏱️',
-          iconClass: '',
           title: 'समय पूर्व लॉगआउट (Early Logout Reminder)',
           message: 'आपकी शिफ्ट लगभग पूरी होने वाली है। कृपया अपनी पूरी निर्धारित शिफ्ट समाप्त करके ही लॉगआउट करें।',
           elapsed: hoursStr,
@@ -525,7 +868,6 @@ class AttendanceApp {
       } else {
         this.openWarningModal({
           icon: '✅',
-          iconClass: '',
           title: 'शिफ्ट संपन्न (Shift Completed)',
           message: 'आपकी पूरी निर्धारित ड्यूटी सफलतापूर्वक संपन्न हो चुकी है। क्या आप लॉगआउट करना चाहते हैं?',
           elapsed: hoursStr,
@@ -560,7 +902,7 @@ class AttendanceApp {
   async executePunch(action) {
     const payload = {
       action,
-      company: this.currentEmployee.company,
+      company: this.currentEmployee.company || 'sw',
       employeeName: this.currentEmployee.name,
       phone: this.currentEmployee.phone,
       deviceId: this.deviceId,
@@ -604,7 +946,6 @@ class AttendanceApp {
       if (serverSuccess) {
         alert(`✅ PUNCH IN Recorded!\nName: ${this.currentEmployee.name}\nSite: ${this.activeSite.shortName}\nTime: ${this.activeShift.loginTimeStr}\n\nBroadcast sent to WhatsApp group!`);
       } else {
-        // Dual-channel failsafe: Offer WhatsApp deep link to ensure attendance reaches group
         if (confirm(`✅ Punch In saved locally, but server was unreachable.\n\nWould you like to send check-in directly to the WhatsApp attendance group?`)) {
           const mapLink = `https://maps.google.com/?q=${this.userCoords.lat},${this.userCoords.lng}`;
           const msg = `Login ${this.activeSite.shortName}\n${mapLink}`;
@@ -649,9 +990,10 @@ class AttendanceApp {
 
     this.adminToken = pin.trim();
     sessionStorage.setItem('app_admin_pin', this.adminToken);
-    this.openAdminModal();
+    this.showAdminDashboard();
   }
 
+  // Legacy Admin Modal fallback
   async openAdminModal() {
     document.getElementById('modal-admin').style.display = 'flex';
     await this.loadAdminRoster();
@@ -662,108 +1004,7 @@ class AttendanceApp {
   }
 
   async loadAdminRoster() {
-    const listEl = document.getElementById('admin-roster-list');
-    listEl.innerHTML = '<p style="color: var(--text-muted); font-size: 13px;">Loading employees from server...</p>';
-
-    try {
-      const res = await fetch(`${this.apiBase}/api/admin/employees`, {
-        headers: { 'Authorization': 'Bearer ' + this.adminToken }
-      });
-
-      if (!res.ok) {
-        listEl.innerHTML = '<p style="color: var(--danger); font-size: 13px;">❌ Incorrect Admin PIN. Access denied.</p>';
-        return;
-      }
-
-      const data = await res.json();
-      const employees = data.employees || [];
-
-      if (!employees.length) {
-        listEl.innerHTML = '<p style="color: var(--text-muted); font-size: 13px;">No employees configured in roster.</p>';
-        return;
-      }
-
-      listEl.innerHTML = employees.map(emp => {
-        const compBadge = emp.company === 'sic' ? 'SIC Technology' : 'Stitch Waste';
-        const groupBadge = emp.inWhatsAppGroup ? '🟢 In Group' : '🔴 Not in Group';
-        const boundInfo = emp.boundDeviceId ? `${emp.boundDeviceId.slice(0, 10)}...` : 'Unbound';
-
-        return `
-          <div class="admin-emp-card">
-            <div style="display: flex; justify-content: space-between; align-items: flex-start;">
-              <div>
-                <strong style="font-size: 14px; color: var(--text);">${emp.name}</strong>
-                <div style="font-family: monospace; font-size: 12px; color: var(--text-muted); margin-top: 2px;">+91 ${emp.phone}</div>
-              </div>
-              <span style="font-size: 11px; font-weight: 600; padding: 2px 6px; border-radius: 4px; background: rgba(59,130,246,0.1); color: #2563EB;">${compBadge}</span>
-            </div>
-            <div style="margin-top: 8px; font-size: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px;">
-              <div>⏰ Shift: <strong>${emp.shiftStart} – ${emp.shiftEnd}</strong></div>
-              <div>📍 Site: <strong>${emp.assignedSite || '-'}</strong></div>
-              <div>📱 Device: <span style="font-family: monospace;">${boundInfo}</span></div>
-              <div>WA Status: <strong>${groupBadge}</strong></div>
-            </div>
-            <div style="margin-top: 10px; display: flex; gap: 6px;">
-              <button type="button" class="btn-secondary" onclick="app.editAdminShift('${emp.phone}', '${emp.shiftStart}', '${emp.shiftEnd}')" style="padding: 4px 8px; font-size: 11px;">
-                ✏️ Edit Shift
-              </button>
-              ${emp.boundDeviceId ? `
-                <button type="button" class="btn-secondary" onclick="app.unlinkAdminDevice('${emp.phone}')" style="padding: 4px 8px; font-size: 11px; color: var(--danger);">
-                  🔄 Unlink Device
-                </button>
-              ` : ''}
-            </div>
-          </div>
-        `;
-      }).join('');
-    } catch (e) {
-      listEl.innerHTML = '<p style="color: var(--danger); font-size: 13px;">Failed to load roster. Check server connection.</p>';
-    }
-  }
-
-  async editAdminShift(phone, currentStart, currentEnd) {
-    const newStart = prompt(`Enter Shift Start Time for ${phone} (HH:MM):`, currentStart || '09:00');
-    if (!newStart) return;
-    const newEnd = prompt(`Enter Shift End Time for ${phone} (HH:MM):`, currentEnd || '18:00');
-    if (!newEnd) return;
-
-    try {
-      const res = await fetch(`${this.apiBase}/api/admin/employees`, {
-        method: 'POST',
-        headers: {
-          'Authorization': 'Bearer ' + this.adminToken,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ phone, shiftStart: newStart.trim(), shiftEnd: newEnd.trim() })
-      });
-      if (res.ok) {
-        alert('✅ Shift updated successfully!');
-        this.loadAdminRoster();
-      }
-    } catch (e) {
-      alert('Error updating shift.');
-    }
-  }
-
-  async unlinkAdminDevice(phone) {
-    if (!confirm(`Are you sure you want to unlink the hardware device for +91 ${phone}? The employee can log in on a new phone.`)) return;
-
-    try {
-      const res = await fetch(`${this.apiBase}/api/admin/reset-device`, {
-        method: 'POST',
-        headers: {
-          'Authorization': 'Bearer ' + this.adminToken,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ phone })
-      });
-      if (res.ok) {
-        alert('✅ Device unlinked! Employee can now log in on a new device.');
-        this.loadAdminRoster();
-      }
-    } catch (e) {
-      alert('Error unlinking device.');
-    }
+    return this.loadAdminDashboardRoster();
   }
 
   // --- SETTINGS & UPDATER ---
