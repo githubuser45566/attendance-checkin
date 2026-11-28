@@ -322,10 +322,11 @@
     <div class="card instructions">
       <strong>📌 How it works (उपस्थिति कैसे दर्ज करें):</strong>
       <ol>
+        <li>Open or bookmark this check-in page on your mobile phone (कार्यस्थल पर इस लिंक को खोलें).</li>
         <li>Allow location permission in your browser (ब्राउज़र में लोकेशन की अनुमति दें).</li>
-        <li>Ensure you are at <strong id="instruction-site">Devasya City Centre</strong> (उपस्थिति कार्यस्थल पर पहुंचकर ही लगाएं).</li>
+        <li>Ensure you are within your designated workplace boundary (कार्यस्थल सीमा के भीतर रहें).</li>
         <li>Tap <strong>PUNCH IN</strong> when arriving or <strong>PUNCH OUT</strong> when leaving.</li>
-        <li>WhatsApp will open with your punch text. Select <strong>Daily Attendance SIC/SW</strong> and tap <strong>Send</strong>.</li>
+        <li>WhatsApp will open with your verified punch text. Select <strong>Daily Attendance SIC/SW</strong> and tap <strong>Send</strong>.</li>
       </ol>
     </div>
 
@@ -838,6 +839,13 @@
           window.location.href = waWebUrl;
         }
       }, 1500);
+    }
+
+    // Register Service Worker for offline capability & instant loading
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
     }
   </script>
 </body>
