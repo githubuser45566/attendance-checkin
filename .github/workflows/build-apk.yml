@@ -79,34 +79,43 @@ jobs:
           find android/app/build/outputs/ -name "*.apk" -ls
 
       - name: Prepare APK Release Binary
+        id: prep_release
         run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "APP_VERSION=$VERSION" >> $GITHUB_ENV
           mkdir -p release-apk
-          cp $(find android/app/build/outputs/apk/ -name "*.apk" | head -n 1) release-apk/Smart-Attendance-v1.0.0.apk
+          APK_FILE=$(find android/app/build/outputs/apk/ -name "*.apk" | head -n 1)
+          cp "$APK_FILE" "release-apk/Smart-Attendance-v${VERSION}.apk"
+          cp "$APK_FILE" "release-apk/Smart-Attendance-latest.apk"
           ls -la release-apk/
 
       - name: Publish GitHub Release with APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: "Smart Attendance v1.0.0"
+          tag_name: v${{ env.APP_VERSION }}
+          name: "Smart Attendance v${{ env.APP_VERSION }}"
           body: |
-            ## 📱 Smart Attendance Native Android App (v1.0.0)
+            ## 📱 Smart Attendance Native Android App (v${{ env.APP_VERSION }})
 
             Direct APK download for Android devices:
-            - **Unified App**: Supports both **SIC Technology** & **Stitch Waste** (select company on first launch).
-            - **Hardware GPS Geofencing**: Enforces verified workplace boundaries.
+            - **WhatsApp Group-Restricted Mobile OTP**: Secure login requiring active membership in Crystallix Attendance Group (`Daily Attendance SIC/SW (Crystallix)`).
+            - **Hidden Admin Console**: In-app roster, shift hours editor, and device unbinding (PIN protected `2026`).
+            - **Automated WhatsApp Group Broadcasts**: Check-in / Punch-in alerts sent directly to WhatsApp attendance group.
+            - **Unified Multi-Company Support**: Supports both **SIC Technology** & **Stitch Waste**.
+            - **Hardware GPS Geofencing**: Enforces verified workplace boundaries (NPCL & SW sites).
             - **Live Duty Timer & Policy Meters**: Real-time duration clock with visual shift status.
-            - **Interactive Punch-Out Warnings**: Alerts for <4h (No Pay), 4-7h (Half Day), 7-8h (Early Logout).
-            - **In-Built Dual-Layer Auto-Updates**: Seamless in-app updates for upcoming versions.
+            - **In-Built Dual-Layer Auto-Updates**: Seamless in-app updates for future releases.
 
             ### Direct Download:
-            Download and install **[Smart-Attendance-v1.0.0.apk](https://github.com/githubuser45566/attendance-checkin/releases/download/v1.0.0/Smart-Attendance-v1.0.0.apk)** directly on employee phones.
-          files: release-apk/Smart-Attendance-v1.0.0.apk
+            Download and install **[Smart-Attendance-v${{ env.APP_VERSION }}.apk](https://github.com/githubuser45566/attendance-checkin/releases/download/v${{ env.APP_VERSION }}/Smart-Attendance-v${{ env.APP_VERSION }}.apk)** directly on employee phones.
+          files: |
+            release-apk/Smart-Attendance-v${{ env.APP_VERSION }}.apk
+            release-apk/Smart-Attendance-latest.apk
 
       - name: Upload APK Release Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Smart-Attendance-v1.0.0
+          name: Smart-Attendance-v${{ env.APP_VERSION }}
           path: release-apk/*.apk
           if-no-files-found: error
           retention-days: 30

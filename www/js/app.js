@@ -1,54 +1,27 @@
-// Smart Attendance Native App Controller
-// Supports SIC Technology and Stitch Waste unified in one app
+// Smart Attendance Native App Controller v1.0.1 (Pilot Test)
+// Features: Group-Restricted Mobile OTP Login, In-App Admin Shift Console, Live Duty Timer, GPS Geofencing
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.0.1';
+const PRIMARY_API = 'https://strict-baking-devel-muscle.trycloudflare.com';
+const LOCAL_API = 'http://192.168.1.41:5055';
+const WA_TARGET_GROUP_JID = '120363424096526663@g.us';
 
-// Multi-Organization & Multi-Site Registry
-const CONFIG = {
-  orgs: {
-    sic: {
-      id: 'sic',
-      name: 'SIC Technology',
-      shortName: 'SIC',
-      themeClass: 'theme-sic',
-      defaultShift: '09:00 AM – 06:00 PM',
-      employees: [
-        { name: 'Sumit Kumar', phone: '+91 81262 28820', shift: '09:00 – 18:00', defaultSite: 'npcl_kp4' },
-        { name: 'Lavkush', phone: '+91 99999 00001', shift: '09:00 – 18:00', defaultSite: 'npcl_kp1' }
-      ],
-      sites: {
-        'npcl_kp1': { name: 'NPCL KP-1, Greater Noida', shortName: 'NPCL KP-1', lat: 28.4683085, lng: 77.5050581, radiusMeters: 250 },
-        'npcl_kp2': { name: 'NPCL KP-2, Greater Noida', shortName: 'NPCL KP-2', lat: 28.4601248, lng: 77.4924289, radiusMeters: 250 },
-        'npcl_kp3': { name: 'NPCL KP-3, Greater Noida', shortName: 'NPCL KP-3', lat: 28.4775046, lng: 77.4858642, radiusMeters: 250 },
-        'npcl_kp4': { name: 'NPCL KP-4, Greater Noida', shortName: 'NPCL KP-4', lat: 28.4875107, lng: 77.5333647, radiusMeters: 250 },
-        'npcl_sigma4': { name: 'NPCL Sigma-4, Greater Noida', shortName: 'NPCL Sigma-4', lat: 28.4525252, lng: 77.5600518, radiusMeters: 250 },
-        'npcl_dadha': { name: 'NPCL Dadha / Kasna', shortName: 'NPCL Dadha', lat: 28.4525252, lng: 77.5600518, radiusMeters: 250 },
-        'npcl_surajpur': { name: 'NPCL Surajpur Substation', shortName: 'NPCL Surajpur', lat: 28.504950, lng: 77.461210, radiusMeters: 250 }
-      }
-    },
-    sw: {
-      id: 'sw',
-      name: 'Stitch Waste',
-      shortName: 'SW',
-      themeClass: 'theme-sw',
-      defaultShift: '09:30 AM – 06:30 PM',
-      employees: [
-        { name: 'Tarun Kumar', phone: '+91 66723 03837', shift: '09:30 – 18:30', defaultSite: 'sw_office' },
-        { name: 'Pawan', phone: '+91 70119 62966', shift: 'Rotational (24/7)', defaultSite: 'devasya' },
-        { name: 'Pradeep', phone: '+91 76184 27010', shift: 'Rotational (24/7)', defaultSite: 'devasya' },
-        { name: 'Robin Sharma', phone: '+91 63950 96464', shift: 'Rotational (24/7)', defaultSite: 'devasya' }
-      ],
-      sites: {
-        'sw_office': { name: 'SW Office, Chander Vihar', shortName: 'SW Office', lat: 28.6341896, lng: 77.2984507, radiusMeters: 120 },
-        'devasya': { name: 'Devasya City Centre, Shahdara', shortName: 'Devasya City Centre', lat: 28.6552641, lng: 77.3000944, radiusMeters: 150 }
-      }
-    }
-  }
+// Workplace Sites Registry
+const SITES = {
+  'SW_Office': { id: 'SW_Office', name: 'SW Office, Chander Vihar', shortName: 'SW Office', lat: 28.6341896, lng: 77.2984507, radiusMeters: 120 },
+  'Devasya': { id: 'Devasya', name: 'Devasya City Centre, Shahdara', shortName: 'Devasya City Centre', lat: 28.6552641, lng: 77.3000944, radiusMeters: 150 },
+  'NPCL_KP4': { id: 'NPCL_KP4', name: 'NPCL KP-4, Greater Noida', shortName: 'NPCL KP-4', lat: 28.4875107, lng: 77.5333647, radiusMeters: 250 },
+  'NPCL_KP1': { id: 'NPCL_KP1', name: 'NPCL KP-1, Greater Noida', shortName: 'NPCL KP-1', lat: 28.4683085, lng: 77.5050581, radiusMeters: 250 },
+  'NPCL_KP2': { id: 'NPCL_KP2', name: 'NPCL KP-2, Greater Noida', shortName: 'NPCL KP-2', lat: 28.4601248, lng: 77.4924289, radiusMeters: 250 },
+  'NPCL_KP3': { id: 'NPCL_KP3', name: 'NPCL KP-3, Greater Noida', shortName: 'NPCL KP-3', lat: 28.4775046, lng: 77.4858642, radiusMeters: 250 },
+  'NPCL_Sigma4': { id: 'NPCL_Sigma4', name: 'NPCL Sigma-4, Greater Noida', shortName: 'NPCL Sigma-4', lat: 28.4525252, lng: 77.5600518, radiusMeters: 250 },
+  'NPCL_Dadha': { id: 'NPCL_Dadha', name: 'NPCL Dadha / Kasna', shortName: 'NPCL Dadha', lat: 28.4525252, lng: 77.5600518, radiusMeters: 250 },
+  'NPCL_Surajpur': { id: 'NPCL_Surajpur', name: 'NPCL Surajpur Substation', shortName: 'NPCL Surajpur', lat: 28.504950, lng: 77.461210, radiusMeters: 250 }
 };
 
 class AttendanceApp {
   constructor() {
-    this.currentOrg = 'sw';
+    this.apiBase = PRIMARY_API;
     this.currentEmployee = null;
     this.deviceId = null;
     this.userCoords = null;
@@ -56,43 +29,73 @@ class AttendanceApp {
     this.isInsideGeofence = false;
     this.activeShift = null;
     this.dutyTimerInterval = null;
-    this.pendingPunchAction = null;
+    this.secretTapCount = 0;
+    this.lastSecretTap = 0;
+    this.adminToken = sessionStorage.getItem('app_admin_pin') || '';
   }
 
   async init() {
     this.loadDeviceIdentity();
     this.initClock();
-    this.setupEventListeners();
+    await this.resolveApiServer();
 
-    // Check if onboarding is completed
-    const savedOrg = localStorage.getItem('app_org');
-    const savedEmp = localStorage.getItem('app_emp');
-
-    if (!savedOrg || !savedEmp) {
-      this.openOnboarding();
+    // Check for existing authenticated session
+    const savedSession = localStorage.getItem('app_auth_session');
+    if (savedSession) {
+      try {
+        this.currentEmployee = JSON.parse(savedSession);
+        this.applyTheme(this.currentEmployee.company || 'sw');
+        this.renderDashboardHeader();
+        this.showDashboard();
+      } catch (e) {
+        this.openOnboarding();
+      }
     } else {
-      this.currentOrg = savedOrg;
-      this.currentEmployee = JSON.parse(savedEmp);
-      this.applyTheme(this.currentOrg);
-      this.renderDashboardHeader();
-      this.showDashboard();
+      this.openOnboarding();
     }
 
     // Restore active shift if logged in today
     this.restoreActiveShift();
 
-    // Start GPS acquisition
+    // Start high-accuracy GPS fix
     this.refreshLocation();
 
-    // Check for in-built updates in background
+    // In-built auto update check
     this.checkForUpdates();
   }
 
-  // --- DEVICE IDENTITY & HARDWARE BINDING ---
+  // --- API SERVER RESOLUTION (Cloudflare Tunnel + LAN Fallback) ---
+  async resolveApiServer() {
+    try {
+      const controller = new AbortController();
+      const id = setTimeout(() => controller.abort(), 2000);
+      const res = await fetch(`${PRIMARY_API}/api/app/version`, { signal: controller.signal });
+      clearTimeout(id);
+      if (res.ok) {
+        this.apiBase = PRIMARY_API;
+        console.log('🌐 Connected to Cloudflare Primary API:', this.apiBase);
+        return;
+      }
+    } catch (e) {
+      // Primary tunnel timed out, check LAN fallback
+    }
+
+    try {
+      const controller = new AbortController();
+      const id = setTimeout(() => controller.abort(), 1500);
+      const res = await fetch(`${LOCAL_API}/api/app/version`, { signal: controller.signal });
+      clearTimeout(id);
+      if (res.ok) {
+        this.apiBase = LOCAL_API;
+        console.log('🏢 Connected to Office LAN Local API:', this.apiBase);
+      }
+    } catch (e) {}
+  }
+
+  // --- HARDWARE DEVICE BINDING IDENTITY ---
   loadDeviceIdentity() {
     let id = localStorage.getItem('app_device_id');
     if (!id) {
-      // Generate persistent unique hardware UUID
       id = 'DEV_' + Math.random().toString(36).substring(2, 10).toUpperCase() + Date.now().toString(36).toUpperCase();
       localStorage.setItem('app_device_id', id);
     }
@@ -100,61 +103,38 @@ class AttendanceApp {
     const devEl = document.getElementById('dash-device-id');
     if (devEl) devEl.innerText = `Device: ${this.deviceId.slice(0, 12)}`;
     const verEl = document.getElementById('dash-app-version');
-    if (verEl) verEl.innerText = `v${APP_VERSION}`;
+    if (verEl) verEl.innerText = `v${APP_VERSION} (Pilot)`;
   }
 
-  // --- THEME & ONBOARDING (Option B) ---
+  // --- THEME & DASHBOARD RENDERING ---
   applyTheme(orgKey) {
-    document.body.className = CONFIG.orgs[orgKey]?.themeClass || 'theme-sw';
+    document.body.className = orgKey === 'sic' ? 'theme-sic' : 'theme-sw';
   }
 
-  openOnboarding() {
-    document.getElementById('screen-dashboard').style.display = 'none';
-    document.getElementById('screen-onboarding').style.display = 'flex';
-    this.closeModal();
-    this.closeSettings();
-    this.populateEmployeeDropdown(this.currentOrg);
-  }
+  renderDashboardHeader() {
+    if (!this.currentEmployee) return;
+    const orgBadge = document.getElementById('dash-org-badge');
+    const empName = document.getElementById('dash-emp-name');
+    const shiftWin = document.getElementById('dash-shift-window');
 
-  populateEmployeeDropdown(orgKey) {
-    const org = CONFIG.orgs[orgKey];
-    const select = document.getElementById('select-employee');
-    select.innerHTML = '<option value="">-- Choose Employee --</option>';
+    const isSic = this.currentEmployee.company === 'sic';
+    orgBadge.innerText = isSic ? 'SIC Technology' : 'Stitch Waste';
+    orgBadge.className = isSic ? 'org-indicator badge-sic' : 'org-indicator badge-sw';
 
-    if (org && org.employees) {
-      org.employees.forEach((emp, idx) => {
-        const opt = document.createElement('option');
-        opt.value = idx;
-        opt.innerText = `${emp.name} (${emp.shift})`;
-        select.appendChild(opt);
-      });
-    }
-    this.validateOnboardingForm();
-  }
+    empName.innerText = this.currentEmployee.name;
+    const shiftStart = this.currentEmployee.shiftStart || '09:00';
+    const shiftEnd = this.currentEmployee.shiftEnd || '18:00';
+    shiftWin.innerText = `Shift: ${shiftStart} – ${shiftEnd}`;
 
-  validateOnboardingForm() {
-    const empSelect = document.getElementById('select-employee');
-    const btn = document.getElementById('btn-save-onboarding');
-    btn.disabled = !(empSelect.value !== '');
-  }
-
-  saveOnboarding() {
-    const selectedOrg = document.querySelector('input[name="org-choice"]:checked')?.value || 'sw';
-    const empIdx = document.getElementById('select-employee').value;
-    const emp = CONFIG.orgs[selectedOrg].employees[empIdx];
-
-    if (!emp) return;
-
-    this.currentOrg = selectedOrg;
-    this.currentEmployee = emp;
-
-    localStorage.setItem('app_org', selectedOrg);
-    localStorage.setItem('app_emp', JSON.stringify(emp));
-
-    this.applyTheme(this.currentOrg);
-    this.renderDashboardHeader();
-    this.showDashboard();
-    this.refreshLocation();
+    // Update settings modal labels
+    const sOrg = document.getElementById('settings-current-org');
+    if (sOrg) sOrg.innerText = isSic ? 'SIC Technology' : 'Stitch Waste';
+    const sEmp = document.getElementById('settings-current-emp');
+    if (sEmp) sEmp.innerText = this.currentEmployee.name;
+    const sPhone = document.getElementById('settings-current-phone');
+    if (sPhone) sPhone.innerText = `+91 ${this.currentEmployee.phone}`;
+    const sShift = document.getElementById('settings-current-shift');
+    if (sShift) sShift.innerText = `${shiftStart} – ${shiftEnd}`;
   }
 
   showDashboard() {
@@ -162,119 +142,215 @@ class AttendanceApp {
     document.getElementById('screen-dashboard').style.display = 'flex';
   }
 
-  renderDashboardHeader() {
-    const org = CONFIG.orgs[this.currentOrg];
-    document.getElementById('dash-org-badge').innerText = org.name;
-    document.getElementById('dash-emp-name').innerText = this.currentEmployee.name;
-    document.getElementById('dash-duty-schedule').innerText = `Shift: ${this.currentEmployee.shift}`;
-    document.getElementById('settings-current-org').innerText = org.name;
-    document.getElementById('settings-current-emp').innerText = this.currentEmployee.name;
+  openOnboarding() {
+    document.getElementById('screen-dashboard').style.display = 'none';
+    document.getElementById('screen-onboarding').style.display = 'flex';
+    this.resetAuthStep();
+  }
+
+  // --- TWO-STEP WHATSAPP GROUP RESTRICTED OTP LOGIN ---
+  resetAuthStep() {
+    document.getElementById('auth-step-phone').style.display = 'block';
+    document.getElementById('auth-step-otp').style.display = 'none';
+    document.getElementById('auth-phone-error').style.display = 'none';
+    document.getElementById('auth-otp-error').style.display = 'none';
+    document.getElementById('input-auth-otp').value = '';
+  }
+
+  async requestLoginOtp() {
+    const phoneInput = document.getElementById('input-auth-phone');
+    const phone = (phoneInput.value || '').replace(/\D/g, '').slice(-10);
+    const errBox = document.getElementById('auth-phone-error');
+    const btn = document.getElementById('btn-send-otp');
+
+    errBox.style.display = 'none';
+
+    if (!phone || phone.length < 10) {
+      errBox.innerText = '⚠️ Please enter a valid 10-digit mobile number (10 अंकों का मोबाइल नंबर दर्ज करें).';
+      errBox.style.display = 'block';
+      return;
+    }
+
+    btn.disabled = true;
+    btn.innerText = '⏳ Verifying WhatsApp Group...';
+
+    try {
+      const res = await fetch(`${this.apiBase}/api/auth/send-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone, deviceId: this.deviceId })
+      });
+
+      const data = await res.json();
+
+      if (res.ok && data.success) {
+        // Transition to OTP Input
+        document.getElementById('auth-step-phone').style.display = 'none';
+        document.getElementById('auth-step-otp').style.display = 'block';
+        document.getElementById('otp-phone-label').innerText = `We sent a 6-digit verification code to WhatsApp: +91 ${phone}`;
+        document.getElementById('input-auth-otp').focus();
+      } else {
+        // Access Denied / Group Restriction error
+        errBox.innerText = data.error || 'Access Denied: Mobile number is not in the Attendance WhatsApp group.';
+        errBox.style.display = 'block';
+      }
+    } catch (err) {
+      errBox.innerText = '⚠️ Server connection error. Please check your internet connection.';
+      errBox.style.display = 'block';
+    } finally {
+      btn.disabled = false;
+      btn.innerText = '📲 Send WhatsApp OTP (कोड प्राप्त करें)';
+    }
+  }
+
+  async verifyLoginOtp() {
+    const phone = (document.getElementById('input-auth-phone').value || '').replace(/\D/g, '').slice(-10);
+    const otp = (document.getElementById('input-auth-otp').value || '').trim();
+    const errBox = document.getElementById('auth-otp-error');
+    const btn = document.getElementById('btn-verify-otp');
+
+    errBox.style.display = 'none';
+
+    if (!otp || otp.length < 6) {
+      errBox.innerText = '⚠️ Please enter the full 6-digit OTP code sent to your WhatsApp.';
+      errBox.style.display = 'block';
+      return;
+    }
+
+    btn.disabled = true;
+    btn.innerText = '⏳ Verifying Code...';
+
+    try {
+      const res = await fetch(`${this.apiBase}/api/auth/verify-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone, otp, deviceId: this.deviceId })
+      });
+
+      const data = await res.json();
+
+      if (res.ok && data.success && data.employee) {
+        this.currentEmployee = data.employee;
+        localStorage.setItem('app_auth_session', JSON.stringify(this.currentEmployee));
+        this.applyTheme(this.currentEmployee.company || 'sw');
+        this.renderDashboardHeader();
+        this.showDashboard();
+      } else {
+        errBox.innerText = data.error || 'Invalid or expired OTP code. Please try again.';
+        errBox.style.display = 'block';
+      }
+    } catch (err) {
+      errBox.innerText = '⚠️ Server connection error. Please try again.';
+      errBox.style.display = 'block';
+    } finally {
+      btn.disabled = false;
+      btn.innerText = '🔐 Verify & Start Duty (सत्यापित करें)';
+    }
+  }
+
+  logoutEmployee() {
+    if (this.activeShift) {
+      if (!confirm('You have an active shift running! Are you sure you want to log out of your profile?')) return;
+      this.stopDutyTimer();
+    }
+    localStorage.removeItem('app_auth_session');
+    this.currentEmployee = null;
+    this.closeSettings();
+    this.openOnboarding();
   }
 
   // --- LIVE CLOCK ---
   initClock() {
-    const update = () => {
+    const updateTime = () => {
       const now = new Date();
+      const timeStr = now.toLocaleTimeString('en-GB', { hour12: false });
+      const dateStr = now.toLocaleDateString('en-GB', {
+        weekday: 'short',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric'
+      });
       const clockEl = document.getElementById('dash-live-clock');
       const dateEl = document.getElementById('dash-live-date');
-      if (clockEl) clockEl.innerText = now.toLocaleTimeString('en-GB', { hour12: false });
-      if (dateEl) {
-        dateEl.innerText = now.toLocaleDateString('en-GB', {
-          weekday: 'short',
-          day: '2-digit',
-          month: 'short',
-          year: 'numeric'
-        });
-      }
+      if (clockEl) clockEl.innerText = timeStr;
+      if (dateEl) dateEl.innerText = dateStr;
     };
-    setInterval(update, 1000);
-    update();
+    setInterval(updateTime, 1000);
+    updateTime();
   }
 
   // --- HARDWARE GPS & GEOFENCING ---
   refreshLocation() {
-    const iconEl = document.getElementById('dash-geo-icon');
-    const titleEl = document.getElementById('dash-site-title');
-    const descEl = document.getElementById('dash-site-desc');
-    const pillEl = document.getElementById('dash-gps-pill');
+    const badge = document.getElementById('geofence-badge');
+    const title = document.getElementById('geo-title');
+    const desc = document.getElementById('geo-distance');
 
-    titleEl.innerText = 'Acquiring Satellite GPS...';
-    descEl.innerText = 'Please ensure device location is enabled';
-    pillEl.className = 'accuracy-pill';
-    pillEl.innerText = '🛰️ Searching Satellite...';
+    badge.className = 'geofence-badge badge-warning';
+    badge.innerText = '⏳ ACQUIRING GPS FIX';
+    desc.innerText = 'Querying hardware GPS satellites...';
 
     if (!navigator.geolocation) {
-      titleEl.innerText = 'GPS Not Supported';
-      descEl.innerText = 'Location services unavailable on this device.';
-      pillEl.className = 'accuracy-pill error';
-      pillEl.innerText = '❌ Error';
+      badge.className = 'geofence-badge badge-danger';
+      badge.innerText = '❌ GPS UNAVAILABLE';
+      desc.innerText = 'Location services are disabled on this device.';
       return;
     }
 
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
+      pos => {
         this.userCoords = {
-          lat: parseFloat(pos.coords.latitude.toFixed(6)),
-          lng: parseFloat(pos.coords.longitude.toFixed(6)),
-          accuracy: Math.round(pos.coords.accuracy)
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          acc: Math.round(pos.coords.accuracy)
         };
-
         this.evaluateGeofence();
       },
-      (err) => {
-        titleEl.innerText = 'GPS Signal Unavailable';
-        descEl.innerText = 'Please move to an open area or enable location permission.';
-        pillEl.className = 'accuracy-pill error';
-        pillEl.innerText = '❌ GPS Denied';
+      err => {
+        badge.className = 'geofence-badge badge-danger';
+        badge.innerText = '❌ GPS PERMISSION DENIED';
+        desc.innerText = 'Please enable precise location permission for Smart Attendance in device settings.';
+        this.isInsideGeofence = false;
         this.updateButtonStates();
       },
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     );
   }
 
   evaluateGeofence() {
-    const org = CONFIG.orgs[this.currentOrg];
-    if (!org || !this.userCoords) return;
+    const badge = document.getElementById('geofence-badge');
+    const title = document.getElementById('geo-title');
+    const desc = document.getElementById('geo-distance');
 
-    const iconEl = document.getElementById('dash-geo-icon');
-    const titleEl = document.getElementById('dash-site-title');
-    const descEl = document.getElementById('dash-site-desc');
-    const pillEl = document.getElementById('dash-gps-pill');
+    if (!this.userCoords) return;
 
-    let matchedSite = null;
-    let closestSite = null;
+    let nearestSite = null;
     let minDistance = Infinity;
 
-    // Evaluate against all sites of the selected organization
-    for (const site of Object.values(org.sites)) {
+    for (const siteKey of Object.keys(SITES)) {
+      const site = SITES[siteKey];
       const dist = this.calculateDistance(this.userCoords.lat, this.userCoords.lng, site.lat, site.lng);
-      if (dist <= site.radiusMeters) {
-        matchedSite = { ...site, distance: dist };
-        break;
-      }
       if (dist < minDistance) {
         minDistance = dist;
-        closestSite = { ...site, distance: dist };
+        nearestSite = site;
       }
     }
 
-    if (matchedSite) {
-      this.activeSite = matchedSite;
-      this.isInsideGeofence = true;
-      iconEl.innerText = '🏢';
-      titleEl.innerText = `Verified: ${matchedSite.shortName}`;
-      descEl.innerHTML = `Workplace boundary verified (~${matchedSite.distance}m away, limit ${matchedSite.radiusMeters}m).`;
-      pillEl.className = 'accuracy-pill verified';
-      pillEl.innerText = `🛡️ On-Site (±${this.userCoords.accuracy}m)`;
+    this.activeSite = nearestSite;
+    const allowedRadius = nearestSite ? nearestSite.radiusMeters : 150;
+    this.isInsideGeofence = minDistance <= allowedRadius;
+
+    const distStr = minDistance >= 1000 ? `${(minDistance / 1000).toFixed(2)} km` : `${minDistance}m`;
+
+    if (this.isInsideGeofence) {
+      badge.className = 'geofence-badge badge-success';
+      badge.innerText = '🟢 PLANT BOUNDARY VERIFIED';
+      title.innerText = `Verified On-Site: ${nearestSite.shortName}`;
+      desc.innerText = `कार्यस्थल सीमा के भीतर (~${distStr} away, limit: ${allowedRadius}m). Hardware GPS verified.`;
     } else {
-      this.activeSite = closestSite;
-      this.isInsideGeofence = false;
-      const dStr = closestSite.distance >= 1000 ? `${(closestSite.distance / 1000).toFixed(2)} km` : `${closestSite.distance}m`;
-      iconEl.innerText = '🚫';
-      titleEl.innerText = `Outside Workplace Boundary`;
-      descEl.innerHTML = `You are <strong>${dStr}</strong> away from ${closestSite.shortName}. (Allowed: ${closestSite.radiusMeters}m)`;
-      pillEl.className = 'accuracy-pill warning';
-      pillEl.innerText = `⚠️ Outside (~${dStr})`;
+      badge.className = 'geofence-badge badge-danger';
+      badge.innerText = '🔴 OUTSIDE WORKPLACE AREA';
+      title.innerText = `Outside: ${nearestSite ? nearestSite.shortName : 'Workplace'}`;
+      desc.innerText = `You are ${distStr} away from site. Punch is strictly restricted within ${allowedRadius}m radius.`;
     }
 
     this.updateButtonStates();
@@ -293,7 +369,7 @@ class AttendanceApp {
     return Math.round(R * c);
   }
 
-  // --- SHIFT DURATION & POLICY EVALUATOR ---
+  // --- SHIFT DURATION & POLICY ZONES ---
   restoreActiveShift() {
     const raw = localStorage.getItem('app_active_shift');
     if (!raw) return;
@@ -305,7 +381,6 @@ class AttendanceApp {
         this.activeShift = shift;
         this.startDutyTimer();
       } else {
-        // Expire older shifts
         localStorage.removeItem('app_active_shift');
       }
     } catch (e) {}
@@ -334,7 +409,6 @@ class AttendanceApp {
       const pad = n => String(n).padStart(2, '0');
       document.getElementById('dash-elapsed-timer').innerText = `${pad(hours)}h ${pad(mins)}m ${pad(secs)}s`;
 
-      // Policy Zone Calculation
       const diffHours = diffMs / (1000 * 60 * 60);
       const progressPercent = Math.min(100, Math.round((diffHours / 8.0) * 100));
       document.getElementById('duty-progress-fill').style.width = `${progressPercent}%`;
@@ -389,7 +463,7 @@ class AttendanceApp {
     }
   }
 
-  // --- INTERACTIVE PUNCH ACTION & WARNING MODALS ---
+  // --- PUNCH ACTIONS & WHATSAPP BROADCAST ---
   requestPunch(action) {
     if (!this.isInsideGeofence) {
       alert('You must be within the authorized workplace site boundary to punch attendance!');
@@ -401,7 +475,6 @@ class AttendanceApp {
       return;
     }
 
-    // Evaluating PUNCH OUT against Shift Duration Rules
     if (action === 'LOGOUT') {
       if (!this.activeShift) {
         alert('No active shift found. Please punch in first.');
@@ -414,7 +487,6 @@ class AttendanceApp {
       const hoursStr = `${Math.floor(diffMin / 60)}h ${diffMin % 60}m`;
 
       if (diffHours < 4.0) {
-        // 1. Under 4 Hours -> NO PAY
         this.openWarningModal({
           icon: '🚨',
           iconClass: 'danger',
@@ -425,7 +497,6 @@ class AttendanceApp {
           confirmText: 'लॉगआउट करें (No Pay)'
         });
       } else if (diffHours < 7.0) {
-        // 2. Between 4h and 7h -> HALF DAY
         this.openWarningModal({
           icon: '⚠️',
           iconClass: '',
@@ -436,18 +507,16 @@ class AttendanceApp {
           confirmText: 'हाफ डे लॉगआउट करें'
         });
       } else if (diffHours < 8.0) {
-        // 3. Between 7h and 8h -> EARLY LOGOUT REMINDER
         this.openWarningModal({
           icon: '⏱️',
           iconClass: '',
           title: 'समय पूर्व लॉगआउट (Early Logout Reminder)',
-          message: 'आपकी शिफ्ट लगभग पूरी होने वाली है। कृपया अपनी पूरी 8 घंटे की निर्धारित शिफ्ट समाप्त करके ही लॉगआउट करें।',
+          message: 'आपकी शिफ्ट लगभग पूरी होने वाली है। कृपया अपनी पूरी निर्धारित शिफ्ट समाप्त करके ही लॉगआउट करें।',
           elapsed: hoursStr,
           tier: 'Policy: Early Logout (समय पूर्व)',
           confirmText: 'लॉगआउट जारी रखें'
         });
       } else {
-        // 4. 8+ Hours -> Full Shift completed
         this.openWarningModal({
           icon: '✅',
           iconClass: '',
@@ -463,7 +532,6 @@ class AttendanceApp {
 
   openWarningModal(config) {
     document.getElementById('modal-icon').innerText = config.icon;
-    document.getElementById('modal-icon').className = `modal-icon-badge ${config.iconClass || ''}`;
     document.getElementById('modal-title').innerText = config.title;
     document.getElementById('modal-message').innerHTML = config.message;
     document.getElementById('modal-elapsed-value').innerText = config.elapsed;
@@ -483,11 +551,10 @@ class AttendanceApp {
     document.getElementById('modal-warning').style.display = 'none';
   }
 
-  // --- DIRECT SERVER PUNCH EXECUTION ---
   async executePunch(action) {
     const payload = {
       action,
-      company: this.currentOrg,
+      company: this.currentEmployee.company,
       employeeName: this.currentEmployee.name,
       phone: this.currentEmployee.phone,
       deviceId: this.deviceId,
@@ -497,19 +564,24 @@ class AttendanceApp {
       timestamp: new Date().toISOString()
     };
 
-    console.log('⚡ Sending punch payload to server API:', payload);
+    let serverSuccess = false;
 
-    // Call server API (with offline resilience fallback)
     try {
-      // Direct REST API to backend server
-      const response = await fetch('/api/attendance/punch', {
+      const controller = new AbortController();
+      const id = setTimeout(() => controller.abort(), 4000);
+      const response = await fetch(`${this.apiBase}/api/attendance/punch`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
+        signal: controller.signal
       });
-      console.log('Server response status:', response.status);
+      clearTimeout(id);
+
+      if (response.ok) {
+        serverSuccess = true;
+      }
     } catch (err) {
-      console.warn('Backend server offline or local test mode; saving locally.');
+      console.warn('Backend server unreachable:', err.message);
     }
 
     if (action === 'LOGIN') {
@@ -522,16 +594,173 @@ class AttendanceApp {
       };
       localStorage.setItem('app_active_shift', JSON.stringify(this.activeShift));
       this.startDutyTimer();
-      alert(`✅ PUNCH IN Recorded!\nName: ${this.currentEmployee.name}\nSite: ${this.activeSite.shortName}\nTime: ${this.activeShift.loginTimeStr}`);
+
+      if (serverSuccess) {
+        alert(`✅ PUNCH IN Recorded!\nName: ${this.currentEmployee.name}\nSite: ${this.activeSite.shortName}\nTime: ${this.activeShift.loginTimeStr}\n\nBroadcast sent to WhatsApp group!`);
+      } else {
+        // Dual-channel failsafe: Offer WhatsApp deep link to ensure attendance reaches group
+        if (confirm(`✅ Punch In saved locally, but server was unreachable.\n\nWould you like to send check-in directly to the WhatsApp attendance group?`)) {
+          const mapLink = `https://maps.google.com/?q=${this.userCoords.lat},${this.userCoords.lng}`;
+          const msg = `Login ${this.activeSite.shortName}\n${mapLink}`;
+          window.location.href = `whatsapp://send?text=${encodeURIComponent(msg)}`;
+        }
+      }
     } else if (action === 'LOGOUT') {
       this.stopDutyTimer();
-      alert(`🏁 PUNCH OUT Recorded!\nGreat work today, ${this.currentEmployee.name}!`);
+      if (serverSuccess) {
+        alert(`🏁 PUNCH OUT Recorded!\nGreat work today, ${this.currentEmployee.name}!\n\nBroadcast sent to WhatsApp group.`);
+      } else {
+        if (confirm(`🏁 Punch Out saved locally, but server was unreachable.\n\nWould you like to send logout notice directly to the WhatsApp group?`)) {
+          const mapLink = `https://maps.google.com/?q=${this.userCoords.lat},${this.userCoords.lng}`;
+          const msg = `Logout ${this.activeSite.shortName}\n${mapLink}`;
+          window.location.href = `whatsapp://send?text=${encodeURIComponent(msg)}`;
+        }
+      }
     }
 
     this.updateButtonStates();
   }
 
-  // --- SETTINGS ---
+  // --- HIDDEN ADMIN CONSOLE (5-Tap Trigger & PIN Authentication) ---
+  onSecretHeaderTap() {
+    const now = Date.now();
+    if (now - this.lastSecretTap < 600) {
+      this.secretTapCount++;
+      if (this.secretTapCount >= 5) {
+        this.secretTapCount = 0;
+        this.promptAdminAccess();
+      }
+    } else {
+      this.secretTapCount = 1;
+    }
+    this.lastSecretTap = now;
+  }
+
+  promptAdminAccess() {
+    this.closeSettings();
+    const pin = prompt('🔒 Admin Access Required\nEnter Admin PIN (एडमिन पिन दर्ज करें):');
+    if (!pin) return;
+
+    this.adminToken = pin.trim();
+    sessionStorage.setItem('app_admin_pin', this.adminToken);
+    this.openAdminModal();
+  }
+
+  async openAdminModal() {
+    document.getElementById('modal-admin').style.display = 'flex';
+    await this.loadAdminRoster();
+  }
+
+  closeAdminModal() {
+    document.getElementById('modal-admin').style.display = 'none';
+  }
+
+  async loadAdminRoster() {
+    const listEl = document.getElementById('admin-roster-list');
+    listEl.innerHTML = '<p style="color: var(--text-muted); font-size: 13px;">Loading employees from server...</p>';
+
+    try {
+      const res = await fetch(`${this.apiBase}/api/admin/employees`, {
+        headers: { 'Authorization': 'Bearer ' + this.adminToken }
+      });
+
+      if (!res.ok) {
+        listEl.innerHTML = '<p style="color: var(--danger); font-size: 13px;">❌ Incorrect Admin PIN. Access denied.</p>';
+        return;
+      }
+
+      const data = await res.json();
+      const employees = data.employees || [];
+
+      if (!employees.length) {
+        listEl.innerHTML = '<p style="color: var(--text-muted); font-size: 13px;">No employees configured in roster.</p>';
+        return;
+      }
+
+      listEl.innerHTML = employees.map(emp => {
+        const compBadge = emp.company === 'sic' ? 'SIC Technology' : 'Stitch Waste';
+        const groupBadge = emp.inWhatsAppGroup ? '🟢 In Group' : '🔴 Not in Group';
+        const boundInfo = emp.boundDeviceId ? `${emp.boundDeviceId.slice(0, 10)}...` : 'Unbound';
+
+        return `
+          <div class="admin-emp-card">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+              <div>
+                <strong style="font-size: 14px; color: var(--text);">${emp.name}</strong>
+                <div style="font-family: monospace; font-size: 12px; color: var(--text-muted); margin-top: 2px;">+91 ${emp.phone}</div>
+              </div>
+              <span style="font-size: 11px; font-weight: 600; padding: 2px 6px; border-radius: 4px; background: rgba(59,130,246,0.1); color: #2563EB;">${compBadge}</span>
+            </div>
+            <div style="margin-top: 8px; font-size: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px;">
+              <div>⏰ Shift: <strong>${emp.shiftStart} – ${emp.shiftEnd}</strong></div>
+              <div>📍 Site: <strong>${emp.assignedSite || '-'}</strong></div>
+              <div>📱 Device: <span style="font-family: monospace;">${boundInfo}</span></div>
+              <div>WA Status: <strong>${groupBadge}</strong></div>
+            </div>
+            <div style="margin-top: 10px; display: flex; gap: 6px;">
+              <button type="button" class="btn-secondary" onclick="app.editAdminShift('${emp.phone}', '${emp.shiftStart}', '${emp.shiftEnd}')" style="padding: 4px 8px; font-size: 11px;">
+                ✏️ Edit Shift
+              </button>
+              ${emp.boundDeviceId ? `
+                <button type="button" class="btn-secondary" onclick="app.unlinkAdminDevice('${emp.phone}')" style="padding: 4px 8px; font-size: 11px; color: var(--danger);">
+                  🔄 Unlink Device
+                </button>
+              ` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    } catch (e) {
+      listEl.innerHTML = '<p style="color: var(--danger); font-size: 13px;">Failed to load roster. Check server connection.</p>';
+    }
+  }
+
+  async editAdminShift(phone, currentStart, currentEnd) {
+    const newStart = prompt(`Enter Shift Start Time for ${phone} (HH:MM):`, currentStart || '09:00');
+    if (!newStart) return;
+    const newEnd = prompt(`Enter Shift End Time for ${phone} (HH:MM):`, currentEnd || '18:00');
+    if (!newEnd) return;
+
+    try {
+      const res = await fetch(`${this.apiBase}/api/admin/employees`, {
+        method: 'POST',
+        headers: {
+          'Authorization': 'Bearer ' + this.adminToken,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ phone, shiftStart: newStart.trim(), shiftEnd: newEnd.trim() })
+      });
+      if (res.ok) {
+        alert('✅ Shift updated successfully!');
+        this.loadAdminRoster();
+      }
+    } catch (e) {
+      alert('Error updating shift.');
+    }
+  }
+
+  async unlinkAdminDevice(phone) {
+    if (!confirm(`Are you sure you want to unlink the hardware device for +91 ${phone}? The employee can log in on a new phone.`)) return;
+
+    try {
+      const res = await fetch(`${this.apiBase}/api/admin/reset-device`, {
+        method: 'POST',
+        headers: {
+          'Authorization': 'Bearer ' + this.adminToken,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ phone })
+      });
+      if (res.ok) {
+        alert('✅ Device unlinked! Employee can now log in on a new device.');
+        this.loadAdminRoster();
+      }
+    } catch (e) {
+      alert('Error unlinking device.');
+    }
+  }
+
+  // --- SETTINGS & UPDATER ---
   openSettings() {
     document.getElementById('modal-settings').style.display = 'flex';
   }
@@ -540,22 +769,18 @@ class AttendanceApp {
     document.getElementById('modal-settings').style.display = 'none';
   }
 
-  // --- IN-BUILT AUTOMATIC UPDATER ---
   async checkForUpdates() {
     try {
-      const res = await fetch(`/api/app/version?current=${APP_VERSION}`);
+      const res = await fetch(`${this.apiBase}/api/app/version?current=${APP_VERSION}`);
       if (!res.ok) return;
       const data = await res.json();
-
       if (data && data.hasUpdate && data.latestVersion !== APP_VERSION) {
         document.getElementById('update-modal-title').innerText = `New Update v${data.latestVersion} Available!`;
         document.getElementById('update-modal-notes').innerText = data.releaseNotes || 'New features and improvements.';
-        document.getElementById('update-version-tag').innerText = `Version: v${data.latestVersion} (${data.apkSize || '8MB'})`;
+        document.getElementById('update-version-tag').innerText = `Version: v${data.latestVersion}`;
         document.getElementById('modal-update').style.display = 'flex';
       }
-    } catch (e) {
-      // Server offline, silent skip
-    }
+    } catch (e) {}
   }
 
   closeUpdateModal() {
@@ -563,57 +788,10 @@ class AttendanceApp {
   }
 
   startUpdateDownload() {
-    const btn = document.getElementById('btn-update-now');
-    const laterBtn = document.getElementById('btn-update-later');
-    const progBox = document.getElementById('update-progress-container');
-    const fill = document.getElementById('update-progress-fill');
-    const text = document.getElementById('update-progress-text');
-
-    btn.disabled = true;
-    laterBtn.style.display = 'none';
-    progBox.style.display = 'block';
-
-    let pct = 0;
-    const interval = setInterval(() => {
-      pct += 10;
-      fill.style.width = `${pct}%`;
-      text.innerText = `Downloading update: ${pct}%`;
-      if (pct >= 100) {
-        clearInterval(interval);
-        text.innerText = 'Installing update...';
-        // Launch Android PackageInstaller intent
-        window.location.href = '/downloads/attendance-latest.apk';
-      }
-    }, 200);
-  }
-
-  // --- EVENT LISTENERS ---
-  setupEventListeners() {
-    // Company selection radio toggle
-    document.querySelectorAll('.company-card').forEach(card => {
-      card.addEventListener('click', (e) => {
-        document.querySelectorAll('.company-card').forEach(c => c.classList.remove('active'));
-        card.classList.add('active');
-        const orgVal = card.querySelector('input').value;
-        this.populateEmployeeDropdown(orgVal);
-      });
-    });
-
-    document.getElementById('select-employee')?.addEventListener('change', () => {
-      this.validateOnboardingForm();
-    });
-
-    document.getElementById('btn-save-onboarding')?.addEventListener('click', () => {
-      this.saveOnboarding();
-    });
-
-    document.getElementById('btn-open-settings')?.addEventListener('click', () => {
-      this.openSettings();
-    });
+    window.location.href = `${this.apiBase}/downloads/attendance-latest.apk`;
   }
 }
 
-// Instantiate and initialize
+// Global App Instance
 const app = new AttendanceApp();
-window.app = app;
 window.addEventListener('DOMContentLoaded', () => app.init());
