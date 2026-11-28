@@ -5,6 +5,9 @@ on:
     branches: [ main, master, native-app ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     name: Compile Android APK
@@ -50,8 +53,21 @@ jobs:
 
       - name: Build Android APK
         run: |
+          set -o pipefail
           cd android
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/gradle_build.log
+
+      - name: Capture and Push Build Log on Failure
+        if: failure()
+        run: |
+          mkdir -p ci-logs
+          cp /tmp/gradle_build.log ci-logs/gradle_build.log || true
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout -B native-app-logs
+          git add ci-logs/
+          git commit -m "ci: capture build error log" || true
+          git push origin native-app-logs -f || true
 
       - name: Find and List Generated APKs
         run: |
