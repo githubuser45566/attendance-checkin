@@ -1925,10 +1925,16 @@ class AttendanceApp {
       if (!res.ok) return;
       const data = await res.json();
       if (data && data.hasUpdate && data.latestVersion !== APP_VERSION) {
-        this.latestApkUrl = data.apkDownloadUrl || `${this.apiBase}/downloads/attendance-latest.apk`;
+        const directUrl = `${this.apiBase}/downloads/attendance-latest.apk`;
+        const serverUrl = data.apkDownloadUrl && !data.apkDownloadUrl.includes('github.com')
+          ? data.apkDownloadUrl
+          : directUrl;
+        this.latestApkUrl = serverUrl;
         document.getElementById('update-modal-title').innerText = `New Update v${data.latestVersion} Available!`;
         document.getElementById('update-modal-notes').innerText = data.releaseNotes || 'New features and improvements.';
         document.getElementById('update-version-tag').innerText = `Version: v${data.latestVersion}`;
+        document.getElementById('update-progress-wrap').style.display = 'none';
+        document.getElementById('update-error-box').style.display = 'none';
         document.getElementById('modal-update').style.display = 'flex';
       }
     } catch {}
@@ -1938,8 +1944,64 @@ class AttendanceApp {
     document.getElementById('modal-update').style.display = 'none';
   }
 
-  startUpdateDownload() {
+  async startUpdateDownload() {
     const url = this.latestApkUrl || `${this.apiBase}/downloads/attendance-latest.apk`;
+    const updater = window.Capacitor?.Plugins?.InAppUpdater;
+    const errBox = document.getElementById('update-error-box');
+    const progWrap = document.getElementById('update-progress-wrap');
+    const progText = document.getElementById('update-progress-text');
+    const progBar = document.getElementById('update-progress-bar');
+    const btnNow = document.getElementById('btn-update-now');
+    const btnLater = document.getElementById('btn-update-later');
+
+    if (errBox) errBox.style.display = 'none';
+
+    if (updater && typeof updater.downloadAndInstall === 'function') {
+      let listener = null;
+      try {
+        if (btnNow) {
+          btnNow.disabled = true;
+          btnNow.innerText = '⏳ Downloading...';
+        }
+        if (btnLater) btnLater.disabled = true;
+        if (progWrap) progWrap.style.display = 'block';
+        if (progText) progText.innerText = 'Connecting to update server...';
+        if (progBar) progBar.style.width = '0%';
+
+        if (typeof updater.addListener === 'function') {
+          listener = await updater.addListener('updateProgress', ev => {
+            const pct = Math.max(0, Math.min(100, Number(ev?.percent || 0)));
+            if (progBar) progBar.style.width = `${pct}%`;
+            if (progText) progText.innerText = pct < 100 ? `Downloading update... ${pct}%` : 'Opening installer...';
+          });
+        }
+
+        const result = await updater.downloadAndInstall({ url });
+        if (result && result.needsPermission) {
+          if (errBox) {
+            errBox.innerText = result.message || 'Allow Install Unknown Apps for Smart Attendance, then tap Update Now again.';
+            errBox.style.display = 'block';
+          }
+          if (progWrap) progWrap.style.display = 'none';
+        }
+      } catch (err) {
+        if (errBox) {
+          errBox.innerText = `⚠️ ${err?.message || 'Could not download update in app.'}`;
+          errBox.style.display = 'block';
+        }
+      } finally {
+        if (listener && typeof listener.remove === 'function') {
+          try { await listener.remove(); } catch {}
+        }
+        if (btnNow) {
+          btnNow.disabled = false;
+          btnNow.innerText = '⬇️ Update Now';
+        }
+        if (btnLater) btnLater.disabled = false;
+      }
+      return;
+    }
+
     window.open(url, '_system') || (window.location.href = url);
   }
 }
