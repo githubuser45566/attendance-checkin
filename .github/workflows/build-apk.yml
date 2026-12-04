@@ -51,6 +51,19 @@ jobs:
       - name: Make Gradlew Executable
         run: chmod +x android/gradlew
 
+      - name: Restore Persistent Debug Keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p ~/.android
+            printf '%s' "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+            chmod 600 ~/.android/debug.keystore
+            keytool -list -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey
+          else
+            echo "::warning::ANDROID_DEBUG_KEYSTORE_B64 not set; falling back to ephemeral debug keystore"
+          fi
+
       - name: Build Android APK
         run: |
           set -o pipefail
