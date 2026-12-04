@@ -1,6 +1,6 @@
-// Smart Attendance Native App Controller v1.0.4 (Tasks, Follow-Ups, Schedules & Security Sync)
+// Smart Attendance Native App Controller v1.0.5 (Offline Task Cache/Sync, Offline Punch Replay & Muster Roll)
 
-const APP_VERSION = '1.0.4';
+const APP_VERSION = '1.0.5';
 const PRIMARY_API = 'https://upbeat-greedily-rewire.ngrok-free.dev';
 const LOCAL_API = 'http://192.168.1.41:5055';
 const ADMIN_PHONES = ['9334057028', '9958360040'];
@@ -46,6 +46,7 @@ class AttendanceApp {
     this.empTaskFilter = 'active';
     this.cachedMyTasks = [];
     this.activeEmpTaskId = null;
+    this.tasksOfflineMode = false;
   }
 
   escHtml(str) {
@@ -98,8 +99,10 @@ class AttendanceApp {
 
     this.restoreActiveShift();
     if (this.currentEmployee && this.sessionToken) {
+      this.restoreCachedTasks();
+      this.updateSyncBanner();
+      this.syncOfflineQueues();
       this.syncActiveShiftFromServer();
-      this.flushPendingPunches();
       this.loadMyTasks();
     }
 
@@ -107,6 +110,7 @@ class AttendanceApp {
     this.checkForUpdates();
     this.registerAppLifecycleHooks();
     this.startTaskPolling();
+    window.addEventListener('online', () => this.syncOfflineQueues());
   }
 
   isCurrentUserAdmin() {
@@ -124,7 +128,7 @@ class AttendanceApp {
           if (isActive && this.currentEmployee && this.sessionToken) {
             this.refreshLocation();
             this.syncActiveShiftFromServer();
-            this.flushPendingPunches();
+            this.syncOfflineQueues();
             if (this.isCurrentUserAdmin() && document.getElementById('screen-admin-dashboard').style.display !== 'none') {
               this.refreshAdminData();
             } else {
@@ -140,9 +144,11 @@ class AttendanceApp {
     if (this.taskPollInterval) clearInterval(this.taskPollInterval);
     this.taskPollInterval = setInterval(() => {
       if (!this.currentEmployee || !this.sessionToken) return;
+      this.syncOfflineQueues();
       const adminVisible = document.getElementById('screen-admin-dashboard').style.display !== 'none';
       if (adminVisible && this.isCurrentUserAdmin()) {
         this.loadAdminTasks();
+        if (this.adminTab === 'muster') this.loadAdminMuster();
       } else if (document.getElementById('screen-dashboard').style.display !== 'none') {
         this.loadMyTasks();
       }
@@ -328,11 +334,12 @@ class AttendanceApp {
   refreshAdminData() {
     this.loadAdminDashboardRoster();
     this.loadAdminTasks();
+    if (this.adminTab === 'muster') this.loadAdminMuster();
   }
 
   switchAdminTab(tab) {
     this.adminTab = tab;
-    for (const key of ['roster', 'tasks', 'schedules']) {
+    for (const key of ['roster', 'tasks', 'schedules', 'muster']) {
       const panel = document.getElementById(`admin-tab-${key}`);
       const btn = document.getElementById(`admin-tab-btn-${key}`);
       if (panel) panel.style.display = key === tab ? 'flex' : 'none';
@@ -340,6 +347,70 @@ class AttendanceApp {
     }
     if (tab === 'tasks' || tab === 'schedules') {
       this.loadAdminTasks();
+    } else if (tab === 'muster') {
+      this.loadAdminMuster();
+    }
+  }
+
+  async loadAdminMuster() {
+    const monthInput = document.getElementById('admin-muster-month');
+    const istMonth = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 7);
+    if (monthInput && !monthInput.value) monthInput.value = istMonth;
+    const month = monthInput?.value || istMonth;
+
+    const todayEl = document.getElementById('admin-muster-today');
+    const monthlyEl = document.getElementById('admin-muster-monthly');
+    try {
+      const res = await fetch(`${this.apiBase}/api/admin/muster?month=${encodeURIComponent(month)}`, {
+        headers: this.getAuthHeaders()
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+
+      document.getElementById('admin-muster-date').innerText = data.date || '';
+      document.getElementById('admin-muster-month-label').innerText = data.month || month;
+
+      const active = data.today?.active || [];
+      const done = data.today?.completed || [];
+      if (!active.length && !done.length) {
+        todayEl.innerHTML = '<p style="color: var(--text-muted); font-size: 13px; text-align: center;">No punches recorded today yet.</p>';
+      } else {
+        const activeHtml = active.map(s => `
+          <div class="timeline-item" style="border-left: 3px solid #059669;">
+            <div class="timeline-head"><strong>🟢 ${this.escHtml(s.name)}</strong><span>In: ${this.escHtml((s.loginTime || '').slice(0, 5))}</span></div>
+            <div style="font-size: 11px; color: var(--text-muted);">Currently on duty${s.loginGeofence?.siteName ? ` @ ${this.escHtml(s.loginGeofence.siteName)}` : ''}</div>
+          </div>
+        `).join('');
+        const doneHtml = done.map(s => `
+          <div class="timeline-item" style="border-left: 3px solid #2563EB;">
+            <div class="timeline-head"><strong>✅ ${this.escHtml(s.name)}</strong><span>${this.escHtml((s.loginTime || '').slice(0, 5))} – ${this.escHtml((s.logoutTime || '--:--').slice(0, 5))}</span></div>
+            <div style="font-size: 11px; color: var(--text-muted);">${this.escHtml(s.durationStr || '0h 0m')} • ${this.escHtml(s.status || 'Completed')}</div>
+          </div>
+        `).join('');
+        todayEl.innerHTML = `<div style="display:flex;flex-direction:column;gap:6px;">${activeHtml}${doneHtml}</div>`;
+      }
+
+      const summary = data.monthlySummary || [];
+      if (!summary.length) {
+        monthlyEl.innerHTML = '<p style="color: var(--text-muted); font-size: 13px; text-align: center;">No shifts recorded for this month.</p>';
+      } else {
+        monthlyEl.innerHTML = summary.map(r => `
+          <div class="task-card">
+            <div class="task-card-top">
+              <div class="task-title">${this.escHtml(r.name)}</div>
+              <span class="chip ${r.company === 'sic' ? 'badge-sic-tag' : 'badge-sw-tag'}">${this.escHtml(r.company === 'sic' ? 'SIC' : 'SW')}</span>
+            </div>
+            <div class="task-chips">
+              <span class="chip status-completed">Full: ${r.fullDays}</span>
+              <span class="chip status-pending">Half: ${r.halfDays}</span>
+              <span class="chip status-followup_needed">Short: ${r.shortShifts}</span>
+              <span class="chip">⏱️ ${this.escHtml(r.totalHoursStr)}</span>
+            </div>
+          </div>
+        `).join('');
+      }
+    } catch {
+      if (todayEl) todayEl.innerHTML = '<p style="color: var(--danger); font-size: 13px; text-align: center;">Failed to load muster roll.</p>';
     }
   }
 
@@ -1020,7 +1091,57 @@ class AttendanceApp {
     } catch {}
   }
 
-  // --- EMPLOYEE: MY TASKS & IN-APP FOLLOW-UPS ---
+  // --- EMPLOYEE: MY TASKS, OFFLINE CACHE & QUEUE ---
+  getTaskCacheKey() {
+    return `app_cached_tasks_${this.currentEmployee?.phone || 'default'}`;
+  }
+
+  saveCachedTasks() {
+    if (!this.currentEmployee) return;
+    try {
+      localStorage.setItem(this.getTaskCacheKey(), JSON.stringify({
+        savedAt: new Date().toISOString(),
+        tasks: this.cachedMyTasks
+      }));
+    } catch {}
+  }
+
+  restoreCachedTasks() {
+    if (!this.currentEmployee) return;
+    try {
+      const raw = JSON.parse(localStorage.getItem(this.getTaskCacheKey()) || 'null');
+      if (raw && Array.isArray(raw.tasks)) {
+        this.cachedMyTasks = raw.tasks;
+        this.applyTaskBadgesFromList();
+        this.renderEmployeeTasksList();
+      }
+    } catch {}
+  }
+
+  applyTaskBadgesFromList() {
+    const openStatuses = new Set(['pending', 'in_progress', 'followup_needed']);
+    const openCount = this.cachedMyTasks.filter(t => openStatuses.has(t.status)).length;
+    const alertCount = this.cachedMyTasks.filter(t => t.status === 'followup_needed' || t.isOverdue).length;
+
+    const badge = document.getElementById('emp-tasks-badge');
+    if (badge) {
+      badge.style.display = openCount > 0 ? 'inline-block' : 'none';
+      badge.classList.toggle('alert', alertCount > 0);
+      badge.innerText = String(openCount);
+    }
+
+    const banner = document.getElementById('emp-followup-banner');
+    const bannerTxt = document.getElementById('emp-followup-banner-text');
+    if (banner && bannerTxt) {
+      if (alertCount > 0) {
+        banner.style.display = 'flex';
+        bannerTxt.innerText = `🔔 ${alertCount} task(s) need your follow-up or are overdue`;
+      } else {
+        banner.style.display = 'none';
+      }
+    }
+  }
+
   setEmployeeTaskFilter(filter) {
     this.empTaskFilter = filter;
     document.querySelectorAll('#emp-task-filter-pills .filter-pill').forEach(btn => {
@@ -1039,33 +1160,45 @@ class AttendanceApp {
         this.handleUnauthorized();
         return;
       }
-      if (!res.ok) return;
+      if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
+      this.tasksOfflineMode = false;
       this.cachedMyTasks = data.tasks || [];
-      const sum = data.summary || {};
-      const openCount = sum.openCount || 0;
-      const alertCount = sum.followupAlertCount || 0;
-
-      const badge = document.getElementById('emp-tasks-badge');
-      if (badge) {
-        badge.style.display = openCount > 0 ? 'inline-block' : 'none';
-        badge.classList.toggle('alert', alertCount > 0);
-        badge.innerText = String(openCount);
+      this.applyOfflineQueueOverlays();
+      this.saveCachedTasks();
+      this.applyTaskBadgesFromList();
+      this.renderEmployeeTasksList();
+      this.updateSyncBanner();
+    } catch {
+      this.tasksOfflineMode = true;
+      if (!this.cachedMyTasks.length) this.restoreCachedTasks();
+      else {
+        this.applyTaskBadgesFromList();
+        this.renderEmployeeTasksList();
       }
+      this.updateSyncBanner();
+    }
+  }
 
-      const banner = document.getElementById('emp-followup-banner');
-      const bannerTxt = document.getElementById('emp-followup-banner-text');
-      if (banner && bannerTxt) {
-        if (alertCount > 0) {
-          banner.style.display = 'flex';
-          bannerTxt.innerText = `🔔 ${alertCount} task(s) need your follow-up or are overdue`;
-        } else {
-          banner.style.display = 'none';
+  applyOfflineQueueOverlays() {
+    let q = [];
+    try { q = JSON.parse(localStorage.getItem('app_pending_task_updates') || '[]'); } catch {}
+    if (!Array.isArray(q) || !q.length) return;
+    for (const upd of q) {
+      const t = this.cachedMyTasks.find(x => x.id === upd.taskId);
+      if (t) {
+        t.status = upd.status;
+        t.pendingSync = true;
+        if (upd.note) {
+          t.updates = [...(t.updates || []), {
+            id: upd.clientEventId,
+            byName: `${this.currentEmployee?.name || 'Me'} (Pending Sync)`,
+            note: upd.note,
+            createdAt: upd.clientUpdatedAt
+          }];
         }
       }
-
-      this.renderEmployeeTasksList();
-    } catch {}
+    }
   }
 
   renderEmployeeTasksList() {
@@ -1099,6 +1232,7 @@ class AttendanceApp {
             ${t.scheduleType !== 'once' ? `<span class="chip sched">🔁 ${this.escHtml(t.scheduleType)}</span>` : ''}
             ${t.requireNote ? '<span class="chip req">📝 Note Req</span>' : ''}
             ${t.requireGpsOnSite ? '<span class="chip req">📍 On-Site GPS</span>' : ''}
+            ${t.pendingSync ? '<span class="chip status-pending">⏳ Pending Sync</span>' : ''}
             ${t.isOverdue ? '<span class="chip overdue">⏰ Overdue</span>' : ''}
           </div>
           <div class="task-meta-line">
@@ -1216,19 +1350,46 @@ class AttendanceApp {
       return;
     }
 
-    const payload = { status, note };
+    const payload = {
+      clientEventId: 'TSK_EVT_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+      clientUpdatedAt: new Date().toISOString(),
+      offlineSync: false,
+      status,
+      note
+    };
     if (this.userCoords) {
       payload.lat = this.userCoords.lat;
       payload.lng = this.userCoords.lng;
     }
 
+    // Validate on-site GPS locally before allowing offline queueing
+    if (status === 'completed' && task?.requireGpsOnSite) {
+      const siteKey = (task.siteId && task.siteId !== 'EMP_ASSIGNED')
+        ? task.siteId
+        : (this.currentEmployee?.assignedSite || 'SW_Office');
+      const site = SITES[siteKey];
+      if (site && this.userCoords) {
+        const dist = this.calculateDistance(this.userCoords.lat, this.userCoords.lng, site.lat, site.lng);
+        const radius = site.radiusMeters || 150;
+        if (dist > radius) {
+          errBox.innerText = `⚠️ You are ${dist}m away from ${site.shortName || site.name}. Must be within ${radius}m to complete.`;
+          errBox.style.display = 'block';
+          return;
+        }
+      }
+    }
+
     btn.disabled = true;
     try {
+      const controller = new AbortController();
+      const id = setTimeout(() => controller.abort(), 5000);
       const res = await fetch(`${this.apiBase}/api/tasks/${encodeURIComponent(this.activeEmpTaskId)}/update`, {
         method: 'POST',
         headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
+        signal: controller.signal
       });
+      clearTimeout(id);
       const data = await res.json();
       if (res.ok && data.success) {
         this.closeEmployeeTaskModal();
@@ -1238,8 +1399,20 @@ class AttendanceApp {
         errBox.style.display = 'block';
       }
     } catch {
-      errBox.innerText = '⚠️ Server connection error while updating task.';
-      errBox.style.display = 'block';
+      // Queue task update offline cleanly and apply optimistically
+      let q = [];
+      try { q = JSON.parse(localStorage.getItem('app_pending_task_updates') || '[]'); } catch {}
+      q.push({ ...payload, offlineSync: true, taskId: this.activeEmpTaskId });
+      localStorage.setItem('app_pending_task_updates', JSON.stringify(q));
+
+      this.tasksOfflineMode = true;
+      this.applyOfflineQueueOverlays();
+      this.saveCachedTasks();
+      this.applyTaskBadgesFromList();
+      this.renderEmployeeTasksList();
+      this.updateSyncBanner();
+      this.closeEmployeeTaskModal();
+      alert('📴 Server offline: Task update saved on phone and will auto-sync when connection returns.');
     } finally {
       btn.disabled = false;
     }
@@ -1763,6 +1936,62 @@ class AttendanceApp {
     document.getElementById('modal-warning').style.display = 'none';
   }
 
+  updateSyncBanner() {
+    const banner = document.getElementById('emp-sync-banner');
+    const txt = document.getElementById('emp-sync-banner-text');
+    if (!banner || !txt) return;
+
+    let punches = [];
+    let taskUpds = [];
+    try { punches = JSON.parse(localStorage.getItem('app_pending_punches') || '[]'); } catch {}
+    try { taskUpds = JSON.parse(localStorage.getItem('app_pending_task_updates') || '[]'); } catch {}
+    const totalPending = (Array.isArray(punches) ? punches.length : 0) + (Array.isArray(taskUpds) ? taskUpds.length : 0);
+
+    if (totalPending > 0) {
+      banner.style.display = 'flex';
+      txt.innerText = `⏳ ${totalPending} offline update(s) waiting to sync with server`;
+    } else if (this.tasksOfflineMode) {
+      banner.style.display = 'flex';
+      txt.innerText = '📴 Offline mode — showing cached tasks from phone';
+    } else {
+      banner.style.display = 'none';
+    }
+  }
+
+  async syncOfflineQueues() {
+    await this.flushPendingPunches();
+    await this.flushPendingTaskUpdates();
+    this.updateSyncBanner();
+  }
+
+  async flushPendingTaskUpdates() {
+    if (!this.sessionToken) return;
+    let queue = [];
+    try { queue = JSON.parse(localStorage.getItem('app_pending_task_updates') || '[]'); } catch {}
+    if (!Array.isArray(queue) || !queue.length) return;
+
+    const remaining = [];
+    let syncedAny = false;
+    for (const item of queue) {
+      try {
+        const res = await fetch(`${this.apiBase}/api/tasks/${encodeURIComponent(item.taskId)}/update`, {
+          method: 'POST',
+          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify(item)
+        });
+        if (res.ok || (res.status >= 400 && res.status < 500 && res.status !== 401)) {
+          if (res.ok) syncedAny = true;
+        } else {
+          remaining.push(item);
+        }
+      } catch {
+        remaining.push(item);
+      }
+    }
+    localStorage.setItem('app_pending_task_updates', JSON.stringify(remaining));
+    if (syncedAny) this.loadMyTasks();
+  }
+
   async flushPendingPunches() {
     if (!this.sessionToken) return;
     let queue = [];
@@ -1775,9 +2004,9 @@ class AttendanceApp {
         const res = await fetch(`${this.apiBase}/api/attendance/punch`, {
           method: 'POST',
           headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify(item)
+          body: JSON.stringify({ ...item, offlineSync: true })
         });
-        if (!res.ok && res.status >= 500) remaining.push(item);
+        if (!res.ok && (res.status >= 500 || res.status === 401)) remaining.push(item);
       } catch {
         remaining.push(item);
       }
@@ -1787,6 +2016,8 @@ class AttendanceApp {
 
   async executePunch(action) {
     const payload = {
+      clientEventId: 'PUNCH_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+      offlineSync: false,
       action,
       company: this.currentEmployee.company || 'sw',
       employeeName: this.currentEmployee.name,
@@ -1819,8 +2050,9 @@ class AttendanceApp {
     if (!serverSuccess) {
       let queue = [];
       try { queue = JSON.parse(localStorage.getItem('app_pending_punches') || '[]'); } catch {}
-      queue.push(payload);
+      queue.push({ ...payload, offlineSync: true });
       localStorage.setItem('app_pending_punches', JSON.stringify(queue));
+      this.updateSyncBanner();
     }
 
     if (action === 'LOGIN') {

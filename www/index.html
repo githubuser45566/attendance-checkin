@@ -145,7 +145,10 @@
           📋 Tasks <span class="tab-badge" id="admin-tasks-badge" style="display: none;">0</span>
         </button>
         <button type="button" class="seg-tab" id="admin-tab-btn-schedules" onclick="app.switchAdminTab('schedules')">
-          🔁 Schedules <span class="tab-badge" id="admin-schedules-badge" style="display: none;">0</span>
+          🔁 Rules <span class="tab-badge" id="admin-schedules-badge" style="display: none;">0</span>
+        </button>
+        <button type="button" class="seg-tab" id="admin-tab-btn-muster" onclick="app.switchAdminTab('muster')">
+          📊 Muster
         </button>
       </div>
 
@@ -219,9 +222,39 @@
         </div>
       </div>
 
+      <!-- Admin Tab 4: Live Muster Roll -->
+      <div id="admin-tab-muster" style="display: none; flex-direction: column; gap: 12px;">
+        <div class="admin-actions-bar">
+          <input type="month" id="admin-muster-month" class="form-input" onchange="app.loadAdminMuster()" style="flex: 1; padding: 9px 10px; font-size: 13px; height: 42px;">
+          <button type="button" class="btn-primary" onclick="app.loadAdminMuster()" style="padding: 10px 14px; font-size: 13px; background: #2563EB; border-radius: 10px;">
+            🔄 Refresh
+          </button>
+        </div>
+
+        <div class="card" style="padding: 14px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+            <strong style="font-size: 14px;">Today's Live Attendance</strong>
+            <span id="admin-muster-date" style="font-size: 12px; color: var(--text-muted);">--</span>
+          </div>
+          <div id="admin-muster-today">
+            <p style="text-align: center; color: var(--text-muted); font-size: 13px; padding: 12px 0;">Loading today's shifts...</p>
+          </div>
+        </div>
+
+        <div class="card" style="padding: 14px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+            <strong style="font-size: 14px;">Monthly Muster Roll Summary</strong>
+            <span id="admin-muster-month-label" style="font-size: 12px; color: var(--text-muted);">--</span>
+          </div>
+          <div id="admin-muster-monthly">
+            <p style="text-align: center; color: var(--text-muted); font-size: 13px; padding: 12px 0;">Loading monthly roll...</p>
+          </div>
+        </div>
+      </div>
+
       <footer class="app-footer">
         <span>Admin Authority Mode</span>
-        <span>v1.0.4 (Admin Console)</span>
+        <span>v1.0.5 (Admin Console)</span>
       </footer>
     </div>
 
@@ -260,6 +293,12 @@
       <div id="emp-followup-banner" class="followup-banner" style="display: none;" onclick="app.switchEmployeeTab('tasks')">
         <span id="emp-followup-banner-text">🔔 Admin requested follow-up on 1 task</span>
         <span>View →</span>
+      </div>
+
+      <!-- Offline Cache & Pending Sync Indicator -->
+      <div id="emp-sync-banner" style="display: none; background: #FFFBEB; border: 1px solid #FCD34D; color: #92400E; border-radius: 10px; padding: 8px 12px; font-size: 12px; font-weight: 600; justify-content: space-between; align-items: center; gap: 8px;">
+        <span id="emp-sync-banner-text">📴 Offline mode — changes queued locally</span>
+        <button type="button" class="btn-admin-action" onclick="app.syncOfflineQueues()" style="padding: 4px 8px; font-size: 11px;">🔄 Retry Sync</button>
       </div>
 
       <!-- Employee Tab 1: Attendance -->
@@ -348,7 +387,7 @@
 
       <footer class="app-footer">
         <span id="dash-device-id">Device: DEV_INIT</span>
-        <span id="dash-app-version" onclick="app.onSecretHeaderTap()" style="cursor: pointer;">v1.0.4</span>
+        <span id="dash-app-version" onclick="app.onSecretHeaderTap()" style="cursor: pointer;">v1.0.5</span>
       </footer>
     </div>
 
@@ -387,7 +426,7 @@
         <div class="modal-icon-badge" style="background: rgba(37, 99, 235, 0.1); color: var(--info);">🚀</div>
         <h3 id="update-modal-title">App Update Available</h3>
         <p class="modal-desc" id="update-modal-notes">A new version of Smart Attendance is ready.</p>
-        <div class="update-version-tag" id="update-version-tag">Version: v1.0.4</div>
+        <div class="update-version-tag" id="update-version-tag">Version: v1.0.5</div>
         <div id="update-progress-wrap" style="display: none; margin-top: 12px; text-align: left;">
           <div style="font-size: 12px; font-weight: 700; color: var(--info); margin-bottom: 5px;" id="update-progress-text">Preparing download...</div>
           <div style="width: 100%; height: 8px; background: #E5E7EB; border-radius: 999px; overflow: hidden;">
@@ -427,7 +466,7 @@
           </div>
           <div class="settings-item">
             <span class="label">App Version:</span>
-            <span id="settings-version">v1.0.4 (Tasks &amp; Follow-Ups)</span>
+            <span id="settings-version">v1.0.5 (Offline Sync &amp; Tasks)</span>
           </div>
         </div>
 
