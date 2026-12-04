@@ -55,14 +55,15 @@ jobs:
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            mkdir -p ~/.android
-            printf '%s' "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
-            chmod 600 ~/.android/debug.keystore
-            keytool -list -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey
-          else
-            echo "::warning::ANDROID_DEBUG_KEYSTORE_B64 not set; falling back to ephemeral debug keystore"
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::ANDROID_DEBUG_KEYSTORE_B64 secret is missing!"
+            exit 1
           fi
+          mkdir -p ~/.android
+          printf '%s' "$KEYSTORE_B64" | base64 -d > android/debug.keystore
+          cp android/debug.keystore ~/.android/debug.keystore
+          chmod 600 android/debug.keystore ~/.android/debug.keystore
+          keytool -list -keystore android/debug.keystore -storepass android -alias androiddebugkey
 
       - name: Build Android APK
         run: |
@@ -90,6 +91,18 @@ jobs:
         run: |
           echo "=== Generated APK Files ==="
           find android/app/build/outputs/ -name "*.apk" -ls
+
+      - name: Verify Persistent APK Signature
+        run: |
+          APK_FILE=$(find android/app/build/outputs/apk/ -name "*.apk" | head -n 1)
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
+          echo "Using apksigner: $APKSIGNER"
+          SIG_OUT=$("$APKSIGNER" verify --print-certs "$APK_FILE")
+          echo "$SIG_OUT"
+          if ! echo "$SIG_OUT" | grep -qi "6bcbdcc864f82132550a0d0aa6d0fea87c2f1541cbfe9a9b789bd258352a6804"; then
+            echo "::error::APK was NOT signed by expected persistent keystore (6bcbdcc8...)"
+            exit 1
+          fi
 
       - name: Prepare APK Release Binary
         id: prep_release

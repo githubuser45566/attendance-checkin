@@ -7,3 +7,5 @@ android/build/
 android/captures/
 android/.idea/
 android/local.properties
+android/debug.keystore
+*.keystore
