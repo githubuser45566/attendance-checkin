@@ -1,7 +1,7 @@
 // Smart Attendance Native App Controller v1.0.7 (Personal Shifts, Custom Dates & Offline-First OTA Web Updates)
 
 const APP_VERSION = '1.0.7';
-const APP_WEB_VERSION = '1.0.7.0';
+const APP_WEB_VERSION = '1.0.7.1';
 const NATIVE_VERSION_CODE = 8;
 const PRIMARY_API = 'https://upbeat-greedily-rewire.ngrok-free.dev';
 const LOCAL_API = 'http://192.168.1.41:5055';
@@ -2998,7 +2998,8 @@ class AttendanceApp {
       const data = await res.json();
       if (data && data.hasUpdate && data.latestVersion !== APP_VERSION) {
         const directUrl = `${this.apiBase}/downloads/attendance-latest.apk`;
-        const serverUrl = data.apkDownloadUrl && !data.apkDownloadUrl.includes('github.com')
+        const isPrivateGitHub = data.apkDownloadUrl && data.apkDownloadUrl.includes('github.com/githubuser45566/attendance-checkin');
+        const serverUrl = data.apkDownloadUrl && !isPrivateGitHub
           ? data.apkDownloadUrl
           : directUrl;
         this.latestApkUrl = serverUrl;

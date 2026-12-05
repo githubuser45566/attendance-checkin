@@ -138,6 +138,19 @@ jobs:
             release-apk/Smart-Attendance-v${{ env.APP_VERSION }}.apk
             release-apk/Smart-Attendance-latest.apk
 
+      - name: Mirror Signed APK to Public Binaries-Only Release
+        if: ${{ secrets.RELEASES_MIRROR_TOKEN != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_MIRROR_TOKEN }}
+        run: |
+          TAG="v${{ env.APP_VERSION }}"
+          APK="release-apk/Smart-Attendance-v${{ env.APP_VERSION }}.apk"
+          if gh release view "$TAG" --repo githubuser45566/crystallix-app-releases >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --repo githubuser45566/crystallix-app-releases --clobber
+          else
+            gh release create "$TAG" "$APK" --repo githubuser45566/crystallix-app-releases --title "Smart Attendance $TAG" --notes "Official signed Android APK release ($TAG)."
+          fi
+
       - name: Upload APK Release Artifact
         uses: actions/upload-artifact@v4
         with:
