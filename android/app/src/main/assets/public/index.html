@@ -141,6 +141,9 @@
         <button type="button" class="seg-tab active" id="admin-tab-btn-roster" onclick="app.switchAdminTab('roster')">
           👥 Roster
         </button>
+        <button type="button" class="seg-tab" id="admin-tab-btn-shifts" onclick="app.switchAdminTab('shifts')">
+          🗓️ Shifts
+        </button>
         <button type="button" class="seg-tab" id="admin-tab-btn-tasks" onclick="app.switchAdminTab('tasks')">
           📋 Tasks <span class="tab-badge" id="admin-tasks-badge" style="display: none;">0</span>
         </button>
@@ -174,6 +177,86 @@
           <input type="search" id="admin-roster-search" class="form-input" placeholder="🔍 Search name or mobile..." oninput="app.renderAdminRosterList()" style="padding: 9px 12px; font-size: 13px; margin-bottom: 10px;">
           <div id="admin-dashboard-roster-list">
             <p style="text-align: center; color: var(--text-muted); font-size: 13px; padding: 16px 0;">Loading roster from server...</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Admin Tab 1B: Rotational Shift Planner (Devasya & Sites) -->
+      <div id="admin-tab-shifts" style="display: none; flex-direction: column; gap: 12px;">
+        <div class="card" style="padding: 14px; display: flex; flex-direction: column; gap: 10px;">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <strong style="font-size: 14px; color: var(--text);">🗓️ Assign Site Shift Schedule</strong>
+            <select id="admin-shift-site" class="form-input" onchange="app.loadAdminShiftBoard()" style="width: auto; padding: 6px 10px; font-size: 12px; height: 34px;">
+              <option value="Devasya">Devasya</option>
+              <option value="SW_Office">SW Office</option>
+              <option value="ALL">All Sites</option>
+            </select>
+          </div>
+
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+            <div>
+              <label style="display: block; font-size: 11px; font-weight: 700; margin-bottom: 3px;">Staff Member:</label>
+              <select id="admin-shift-emp" class="form-input" style="height: 40px; font-size: 13px;"></select>
+            </div>
+            <div>
+              <label style="display: block; font-size: 11px; font-weight: 700; margin-bottom: 3px;">Start Date:</label>
+              <input type="date" id="admin-shift-date" class="form-input" style="height: 40px; padding: 8px; font-size: 13px;">
+            </div>
+          </div>
+
+          <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 8px;">
+            <div>
+              <label style="display: block; font-size: 11px; font-weight: 700; margin-bottom: 3px;">Shift Preset:</label>
+              <select id="admin-shift-preset" class="form-input" onchange="app.onAdminShiftPresetChange()" style="height: 40px; font-size: 13px;">
+                <option value="morning_8h">Morning (08:00–16:00)</option>
+                <option value="evening_8h">Evening (16:00–00:00)</option>
+                <option value="night_8h">Night (00:00–08:00)</option>
+                <option value="day_12h">Day 12h (08:00–20:00)</option>
+                <option value="night_12h">Night 12h (20:00–08:00)</option>
+                <option value="general_9h">General (09:00–18:00)</option>
+                <option value="off">Weekly Off (OFF)</option>
+                <option value="custom">Custom Time Window</option>
+              </select>
+            </div>
+            <div>
+              <label style="display: block; font-size: 11px; font-weight: 700; margin-bottom: 3px;">Apply Days:</label>
+              <select id="admin-shift-days" class="form-input" style="height: 40px; font-size: 13px;">
+                <option value="1">1 Day</option>
+                <option value="3">3 Days</option>
+                <option value="7">7 Days (Week)</option>
+                <option value="14">14 Days</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="admin-shift-custom-row" style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px;">
+            <div>
+              <label style="display: block; font-size: 11px; font-weight: 700; margin-bottom: 3px;">Start:</label>
+              <input type="time" id="admin-shift-start" class="form-input" value="08:00" style="padding: 8px; height: 38px;">
+            </div>
+            <div>
+              <label style="display: block; font-size: 11px; font-weight: 700; margin-bottom: 3px;">End:</label>
+              <input type="time" id="admin-shift-end" class="form-input" value="16:00" style="padding: 8px; height: 38px;">
+            </div>
+            <div>
+              <label style="display: block; font-size: 11px; font-weight: 700; margin-bottom: 3px;">Grace (m):</label>
+              <input type="number" id="admin-shift-grace" class="form-input" value="15" min="0" max="120" style="padding: 8px; height: 38px;">
+            </div>
+          </div>
+
+          <div id="admin-shift-error" class="error-box" style="display: none;"></div>
+          <button type="button" id="btn-save-shift-roster" class="btn-primary" onclick="app.submitAdminShiftSchedule()" style="width: 100%; background: #2563EB;">
+            💾 Save Roster Assignment
+          </button>
+        </div>
+
+        <div class="card" style="padding: 14px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+            <strong style="font-size: 14px;">7-Day Site Shift Roster</strong>
+            <button type="button" class="btn-admin-action" onclick="app.loadAdminShiftBoard()">🔄 Refresh</button>
+          </div>
+          <div id="admin-shift-board-list">
+            <p style="text-align: center; color: var(--text-muted); font-size: 13px; padding: 12px 0;">Loading site roster...</p>
           </div>
         </div>
       </div>
@@ -254,7 +337,7 @@
 
       <footer class="app-footer">
         <span>Admin Authority Mode</span>
-        <span>v1.0.5 (Admin Console)</span>
+        <span>v1.0.6 (Admin Console)</span>
       </footer>
     </div>
 
@@ -283,6 +366,9 @@
       <div class="seg-tabs" id="emp-tabs">
         <button type="button" class="seg-tab active" id="emp-tab-btn-attendance" onclick="app.switchEmployeeTab('attendance')">
           ⏰ Attendance
+        </button>
+        <button type="button" class="seg-tab" id="emp-tab-btn-shifts" onclick="app.switchEmployeeTab('shifts')">
+          🗓️ Shifts
         </button>
         <button type="button" class="seg-tab" id="emp-tab-btn-tasks" onclick="app.switchEmployeeTab('tasks')">
           📋 My Tasks <span class="tab-badge" id="emp-tasks-badge" style="display: none;">0</span>
@@ -321,6 +407,8 @@
           <div id="duty-active-view" style="display: none;">
             <div class="timer-display" id="dash-elapsed-timer">00h 00m 00s</div>
             <p class="timer-subtext" id="dash-login-meta">Punched in at: --:--</p>
+            <div class="duty-timing-row" id="dash-timing-row" style="display: none;"></div>
+            <div class="break-status-banner" id="dash-break-banner" style="display: none;"></div>
 
             <div class="duty-progress-wrapper">
               <div class="duty-progress-bar">
@@ -328,9 +416,9 @@
               </div>
               <div class="duty-tiers-legend">
                 <span class="tier-mark" title="No Pay Tier (<4h)">0h (No Pay)</span>
-                <span class="tier-mark" title="Half Day Tier (4-7h)">4h (Half Day)</span>
+                <span class="tier-mark" title="Half Day Tier (4-7h)">4h (Half)</span>
                 <span class="tier-mark" title="Early Logout Warning (7-8h)">7h</span>
-                <span class="tier-mark" title="Full Day Target (8h+)">8h (Full Day)</span>
+                <span class="tier-mark" title="Full Day Target (8h+)">8h (Full)</span>
               </div>
             </div>
 
@@ -361,10 +449,36 @@
             <span class="btn-icon">⚡</span>
             <span class="btn-text">PUNCH IN (लॉगिन)</span>
           </button>
+          <button type="button" id="btn-break-toggle" class="punch-btn punch-break" onclick="app.toggleBreakAction()" style="display: none;">
+            <span class="btn-icon">☕</span>
+            <span class="btn-text">START BREAK / LUNCH</span>
+          </button>
           <button type="button" id="btn-punch-out" class="punch-btn punch-out" onclick="app.requestPunch('LOGOUT')" disabled>
             <span class="btn-icon">🏁</span>
             <span class="btn-text">PUNCH OUT (लॉगआउट)</span>
           </button>
+        </div>
+      </div>
+
+      <!-- Employee Tab 1B: Staff Shift Schedule Board -->
+      <div id="emp-tab-shifts" style="display: none; flex-direction: column; gap: 12px;">
+        <div class="card" style="padding: 14px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px;">
+            <strong style="font-size: 14px;">🗓️ Team Shift Roster</strong>
+            <div style="display: flex; gap: 6px; align-items: center;">
+              <select id="emp-shift-site" class="form-input" onchange="app.loadShiftBoard()" style="width: auto; padding: 5px 8px; font-size: 12px; height: 32px;">
+                <option value="Devasya">Devasya</option>
+                <option value="SW_Office">SW Office</option>
+              </select>
+              <button type="button" class="btn-admin-action" onclick="app.loadShiftBoard()">🔄</button>
+            </div>
+          </div>
+          <div id="emp-my-shift-banner" style="background: #EFF6FF; border: 1px solid #BFDBFE; color: #1E3A8A; border-radius: 10px; padding: 10px 12px; font-size: 12px; font-weight: 700; margin-bottom: 10px;">
+            Loading today's shift...
+          </div>
+          <div id="emp-shift-board-list">
+            <p style="text-align: center; color: var(--text-muted); font-size: 13px; padding: 12px 0;">Loading roster...</p>
+          </div>
         </div>
       </div>
 
@@ -387,7 +501,7 @@
 
       <footer class="app-footer">
         <span id="dash-device-id">Device: DEV_INIT</span>
-        <span id="dash-app-version" onclick="app.onSecretHeaderTap()" style="cursor: pointer;">v1.0.5</span>
+        <span id="dash-app-version" onclick="app.onSecretHeaderTap()" style="cursor: pointer;">v1.0.6</span>
       </footer>
     </div>
 
@@ -466,7 +580,7 @@
           </div>
           <div class="settings-item">
             <span class="label">App Version:</span>
-            <span id="settings-version">v1.0.5 (Offline Sync &amp; Tasks)</span>
+            <span id="settings-version">v1.0.6 (Breaks, Roster &amp; Photos)</span>
           </div>
         </div>
 
@@ -723,6 +837,10 @@
               <input type="checkbox" id="task-req-gps">
               <span>📍 Require on-site GPS verification</span>
             </label>
+            <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;">
+              <input type="checkbox" id="task-req-image">
+              <span>📷 Require completion photo proof</span>
+            </label>
           </div>
 
           <div id="assign-task-error" class="error-box" style="display: none;"></div>
@@ -743,6 +861,10 @@
         <div id="detail-task-meta" style="font-size: 12px; color: var(--text-muted); margin-bottom: 8px;"></div>
         <div id="detail-task-desc" style="font-size: 13px; color: var(--text); margin-bottom: 10px;"></div>
         <div id="detail-task-gps" style="display: none; font-size: 12px; background: #ECFDF5; border: 1px solid #A7F3D0; color: #065F46; padding: 8px; border-radius: 8px; margin-bottom: 8px;"></div>
+        <div id="detail-task-photo-wrap" style="display: none; margin-bottom: 10px;">
+          <strong style="font-size: 12px; display: block; margin-bottom: 4px;">📷 Completion Photo Proof:</strong>
+          <img id="detail-task-photo" class="task-photo-thumb" alt="Task Completion Photo">
+        </div>
 
         <strong style="font-size: 12px;">Follow-Up &amp; Status Timeline:</strong>
         <div class="task-timeline" id="detail-task-timeline"></div>
@@ -798,6 +920,14 @@
             <label id="emp-upd-note-label" style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Progress / Completion Note:</label>
             <textarea id="emp-upd-note" class="form-input" rows="2" placeholder="Enter work update or completion details..."></textarea>
           </div>
+          <div class="photo-capture-box">
+            <label id="emp-upd-photo-label" style="display: block; font-size: 12px; font-weight: 700; margin-bottom: 6px; color: var(--text);">📷 Attach / Capture Photo (Optional):</label>
+            <input type="file" id="emp-upd-photo-input" accept="image/*" capture="environment" onchange="app.onEmpTaskPhotoSelected(event)" style="font-size: 12px; width: 100%;">
+            <div id="emp-upd-photo-preview-wrap" style="display: none; margin-top: 8px;">
+              <img id="emp-upd-photo-preview" class="task-photo-thumb" alt="Selected photo">
+              <button type="button" class="btn-admin-action danger" onclick="app.clearEmpTaskPhoto()" style="margin-top: 6px;">🗑️ Remove Photo</button>
+            </div>
+          </div>
           <div id="emp-upd-error" class="error-box" style="display: none;"></div>
           <button type="button" id="btn-emp-submit-task" class="btn-primary" onclick="app.submitEmployeeTaskUpdate()" style="width: 100%;">
             💾 Save Task Update
@@ -806,7 +936,60 @@
       </div>
     </div>
 
-    <!-- 13. LEGACY HIDDEN ADMIN MODAL (Fallback) -->
+    <!-- 13. MODAL: LUNCH BREAK / TIMEOUT CHOOSER -->
+    <div id="modal-break" class="modal-overlay" style="display: none;">
+      <div class="modal-sheet">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <h3 style="margin: 0;">☕ Start Break / Timeout</h3>
+          <button type="button" onclick="app.closeBreakModal()" style="background: none; border: none; font-size: 20px; cursor: pointer;">✕</button>
+        </div>
+        <p class="subtext">Breaks are tracked for records and do not reduce your 8-hour shift target. Resume Duty requires inside site geofence.</p>
+
+        <div class="break-type-grid">
+          <button type="button" id="break-opt-lunch" class="break-type-card active" onclick="app.selectBreakType('lunch')">
+            <div style="font-size: 24px;">🍽️</div>
+            <strong style="font-size: 13px; display: block;">Lunch Break</strong>
+            <small style="font-size: 11px; color: var(--text-muted);">Meal interval</small>
+          </button>
+          <button type="button" id="break-opt-timeout" class="break-type-card" onclick="app.selectBreakType('timeout')">
+            <div style="font-size: 24px;">☕</div>
+            <strong style="font-size: 13px; display: block;">Timeout</strong>
+            <small style="font-size: 11px; color: var(--text-muted);">Tea / personal break</small>
+          </button>
+        </div>
+
+        <div style="text-align: left;">
+          <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Optional Note:</label>
+          <input type="text" id="break-note-input" class="form-input" placeholder="e.g. Lunch break outside gate">
+        </div>
+        <div id="break-modal-error" class="error-box" style="display: none;"></div>
+        <button type="button" id="btn-confirm-start-break" class="btn-primary" onclick="app.confirmStartBreak()" style="width: 100%; background: #D97706;">
+          ☕ Start Break Now
+        </button>
+      </div>
+    </div>
+
+    <!-- 14. MODAL: ADMIN EMPLOYEE CLIENT LOGS -->
+    <div id="modal-client-logs" class="modal-overlay" style="display: none;">
+      <div class="modal-sheet" style="max-height: 88vh; overflow-y: auto; text-align: left;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+          <h3 id="client-logs-title" style="margin: 0; font-size: 16px;">🐞 Device Diagnostics &amp; Logs</h3>
+          <button type="button" onclick="app.closeClientLogsModal()" style="background: none; border: none; font-size: 20px; cursor: pointer;">✕</button>
+        </div>
+        <div id="client-logs-device-meta" style="font-size: 12px; background: #F8FAFC; border: 1px solid var(--border); border-radius: 10px; padding: 9px; margin-bottom: 8px;">
+          Loading device info...
+        </div>
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <strong style="font-size: 12px;">Recent App Events &amp; Errors:</strong>
+          <button type="button" class="btn-admin-action" onclick="app.refreshActiveClientLogs()">🔄 Refresh</button>
+        </div>
+        <div id="client-logs-stream" class="log-stream">
+          <p style="color: var(--text-muted); font-size: 12px;">Loading logs...</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 15. LEGACY HIDDEN ADMIN MODAL (Fallback) -->
     <div id="modal-admin" class="modal-overlay" style="display: none;">
       <div class="modal-sheet" style="max-height: 85vh; overflow-y: auto;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">

@@ -1,6 +1,6 @@
-// Smart Attendance Native App Controller v1.0.5 (Offline Task Cache/Sync, Offline Punch Replay & Muster Roll)
+// Smart Attendance Native App Controller v1.0.6 (Redesigned UI, Silent Device Logs, Breaks, Photo Proof & Devasya Shift Roster)
 
-const APP_VERSION = '1.0.5';
+const APP_VERSION = '1.0.6';
 const PRIMARY_API = 'https://upbeat-greedily-rewire.ngrok-free.dev';
 const LOCAL_API = 'http://192.168.1.41:5055';
 const ADMIN_PHONES = ['9334057028', '9958360040'];
@@ -47,6 +47,19 @@ class AttendanceApp {
     this.cachedMyTasks = [];
     this.activeEmpTaskId = null;
     this.tasksOfflineMode = false;
+
+    // v1.0.6 state: silent diagnostics, break tracking, task photo proof, roster timing
+    this.deviceInfo = {};
+    this.activeBreak = null;
+    this.totalBreakMinutes = 0;
+    this.shiftTiming = null;
+    this.todaySchedule = null;
+    this.selectedBreakType = 'lunch';
+    this.pendingTaskPhotoBase64 = null;
+    this.cachedDeviceMap = {};
+    this.activeClientLogPhone = null;
+    this._flushingDiagLogs = false;
+    this._activeDetailImgUrl = null;
   }
 
   escHtml(str) {
@@ -65,7 +78,12 @@ class AttendanceApp {
   }
 
   async init() {
+    this.installGlobalErrorHandlers();
     await this.loadDeviceIdentity();
+    this.logDiag('info', 'BOOT', `App v${APP_VERSION} started`, {
+      model: this.deviceInfo?.model || '',
+      osVersion: this.deviceInfo?.osVersion || ''
+    });
     this.initClock();
     this.renderOnboardingBranding();
     await this.resolveApiServer();
@@ -110,7 +128,78 @@ class AttendanceApp {
     this.checkForUpdates();
     this.registerAppLifecycleHooks();
     this.startTaskPolling();
-    window.addEventListener('online', () => this.syncOfflineQueues());
+    window.addEventListener('online', () => {
+      this.syncOfflineQueues();
+      this.flushDiagLogs();
+    });
+    if (this.currentEmployee && this.sessionToken) {
+      setTimeout(() => this.flushDiagLogs(), 1500);
+    }
+  }
+
+  installGlobalErrorHandlers() {
+    window.addEventListener('error', ev => {
+      this.logDiag('error', 'JS_ERROR', ev?.message || 'Uncaught window error', {
+        source: ev?.filename ? String(ev.filename).split('/').pop() : '',
+        line: ev?.lineno || 0
+      });
+    });
+    window.addEventListener('unhandledrejection', ev => {
+      const reason = ev?.reason?.message || String(ev?.reason || 'Unhandled rejection');
+      this.logDiag('error', 'PROMISE', reason);
+    });
+  }
+
+  logDiag(level = 'info', tag = 'APP', message = '', meta = null) {
+    try {
+      let buf = [];
+      try { buf = JSON.parse(localStorage.getItem('app_diag_logs') || '[]'); } catch {}
+      if (!Array.isArray(buf)) buf = [];
+      buf.push({
+        ts: new Date().toISOString(),
+        level: ['info', 'warn', 'error'].includes(level) ? level : 'info',
+        tag: String(tag || 'APP').slice(0, 32),
+        message: String(message || '').slice(0, 450),
+        meta: meta && typeof meta === 'object' ? meta : undefined,
+        appVersion: APP_VERSION
+      });
+      if (buf.length > 150) buf = buf.slice(-150);
+      localStorage.setItem('app_diag_logs', JSON.stringify(buf));
+    } catch {}
+  }
+
+  async flushDiagLogs() {
+    if (this._flushingDiagLogs || !this.sessionToken || !this.currentEmployee) return;
+    let buf = [];
+    try { buf = JSON.parse(localStorage.getItem('app_diag_logs') || '[]'); } catch {}
+    if (!Array.isArray(buf) || buf.length === 0) return;
+
+    this._flushingDiagLogs = true;
+    const batch = buf.slice(0, 100);
+    try {
+      const controller = new AbortController();
+      const tId = setTimeout(() => controller.abort(), 5000);
+      const res = await fetch(`${this.apiBase}/api/telemetry/client-logs`, {
+        method: 'POST',
+        headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          appVersion: APP_VERSION,
+          deviceId: this.deviceId,
+          deviceInfo: this.deviceInfo || {},
+          entries: batch
+        }),
+        signal: controller.signal
+      });
+      clearTimeout(tId);
+      if (res.ok) {
+        let latestBuf = [];
+        try { latestBuf = JSON.parse(localStorage.getItem('app_diag_logs') || '[]'); } catch {}
+        const remaining = Array.isArray(latestBuf) ? latestBuf.slice(batch.length) : [];
+        localStorage.setItem('app_diag_logs', JSON.stringify(remaining));
+      }
+    } catch {} finally {
+      this._flushingDiagLogs = false;
+    }
   }
 
   isCurrentUserAdmin() {
@@ -129,6 +218,7 @@ class AttendanceApp {
             this.refreshLocation();
             this.syncActiveShiftFromServer();
             this.syncOfflineQueues();
+            this.flushDiagLogs();
             if (this.isCurrentUserAdmin() && document.getElementById('screen-admin-dashboard').style.display !== 'none') {
               this.refreshAdminData();
             } else {
@@ -145,6 +235,7 @@ class AttendanceApp {
     this.taskPollInterval = setInterval(() => {
       if (!this.currentEmployee || !this.sessionToken) return;
       this.syncOfflineQueues();
+      this.flushDiagLogs();
       const adminVisible = document.getElementById('screen-admin-dashboard').style.display !== 'none';
       if (adminVisible && this.isCurrentUserAdmin()) {
         this.loadAdminTasks();
@@ -224,20 +315,51 @@ class AttendanceApp {
       taskSel.innerHTML = `<option value="EMP_ASSIGNED">Employee's Assigned Site</option>${optionsHtml}`;
       if (prev) taskSel.value = prev;
     }
+
+    const adminShiftSite = document.getElementById('admin-shift-site');
+    if (adminShiftSite) {
+      const prev = adminShiftSite.value || 'Devasya';
+      adminShiftSite.innerHTML = `${optionsHtml}<option value="ALL">All Sites</option>`;
+      adminShiftSite.value = prev;
+    }
+
+    const empShiftSite = document.getElementById('emp-shift-site');
+    if (empShiftSite) {
+      const prev = empShiftSite.value || this.currentEmployee?.assignedSite || 'Devasya';
+      empShiftSite.innerHTML = optionsHtml;
+      if (SITES[prev]) empShiftSite.value = prev;
+    }
   }
 
   // --- HARDWARE DEVICE IDENTITY ---
   async loadDeviceIdentity() {
     let id = localStorage.getItem('app_device_id');
+    const capDev = window.Capacitor?.Plugins?.Device;
     if (!id) {
       try {
-        const capDev = window.Capacitor?.Plugins?.Device;
         if (capDev && typeof capDev.getId === 'function') {
           const info = await capDev.getId();
           if (info && info.identifier) id = `CAP_${String(info.identifier).slice(0, 16).toUpperCase()}`;
         }
       } catch {}
     }
+    try {
+      if (capDev && typeof capDev.getInfo === 'function') {
+        const dInfo = await capDev.getInfo();
+        if (dInfo && typeof dInfo === 'object') {
+          this.deviceInfo = {
+            manufacturer: dInfo.manufacturer || '',
+            model: dInfo.model || '',
+            platform: dInfo.platform || 'android',
+            operatingSystem: dInfo.operatingSystem || 'android',
+            osVersion: dInfo.osVersion || '',
+            androidSDKVersion: dInfo.androidSDKVersion ?? null,
+            webViewVersion: dInfo.webViewVersion || '',
+            isVirtual: Boolean(dInfo.isVirtual)
+          };
+        }
+      }
+    } catch {}
     if (!id) {
       id = 'DEV_' + Math.random().toString(36).substring(2, 10).toUpperCase() + Date.now().toString(36).toUpperCase();
     }
@@ -287,9 +409,13 @@ class AttendanceApp {
     }
 
     if (empName) empName.innerText = this.currentEmployee.name || 'Staff Member';
+    const sched = this.todaySchedule && !this.todaySchedule.isRotationalUnassigned
+      ? (this.todaySchedule.isOff ? 'OFF (Weekly Off)' : `${this.todaySchedule.shiftStart} – ${this.todaySchedule.shiftEnd}`)
+      : null;
     const shiftStart = this.currentEmployee.shiftStart || '09:00';
     const shiftEnd = this.currentEmployee.shiftEnd || '18:00';
-    if (shiftWin) shiftWin.innerText = `Shift: ${shiftStart} – ${shiftEnd}`;
+    const displayShift = sched || `${shiftStart} – ${shiftEnd}`;
+    if (shiftWin) shiftWin.innerText = `Shift: ${displayShift}`;
 
     const sOrg = document.getElementById('settings-current-org');
     if (sOrg) sOrg.innerText = isSic ? 'SIC Technology' : (comp === 'all' ? 'All Organizations' : 'Stitch Waste');
@@ -298,7 +424,7 @@ class AttendanceApp {
     const sPhone = document.getElementById('settings-current-phone');
     if (sPhone) sPhone.innerText = `+91 ${this.currentEmployee.phone}`;
     const sShift = document.getElementById('settings-current-shift');
-    if (sShift) sShift.innerText = `${shiftStart} – ${shiftEnd}`;
+    if (sShift) sShift.innerText = displayShift;
   }
 
   // --- SCREEN & TAB ROUTING ---
@@ -339,13 +465,21 @@ class AttendanceApp {
 
   switchAdminTab(tab) {
     this.adminTab = tab;
-    for (const key of ['roster', 'tasks', 'schedules', 'muster']) {
+    for (const key of ['roster', 'shifts', 'tasks', 'schedules', 'muster']) {
       const panel = document.getElementById(`admin-tab-${key}`);
       const btn = document.getElementById(`admin-tab-btn-${key}`);
       if (panel) panel.style.display = key === tab ? 'flex' : 'none';
       if (btn) btn.classList.toggle('active', key === tab);
     }
-    if (tab === 'tasks' || tab === 'schedules') {
+    if (tab === 'shifts') {
+      const dEl = document.getElementById('admin-shift-date');
+      if (dEl && !dEl.value) {
+        dEl.value = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+      }
+      this.populateSiteDropdowns();
+      this.populateEmployeeSelects();
+      this.loadAdminShiftBoard();
+    } else if (tab === 'tasks' || tab === 'schedules') {
       this.loadAdminTasks();
     } else if (tab === 'muster') {
       this.loadAdminMuster();
@@ -375,18 +509,31 @@ class AttendanceApp {
       if (!active.length && !done.length) {
         todayEl.innerHTML = '<p style="color: var(--text-muted); font-size: 13px; text-align: center;">No punches recorded today yet.</p>';
       } else {
-        const activeHtml = active.map(s => `
+        const activeHtml = active.map(s => {
+          const breakBadge = s.activeBreak
+            ? ` • ☕ On ${this.escHtml(s.activeBreak.typeLabel || 'Break')} since ${this.escHtml(s.activeBreak.startTime || '')}`
+            : (s.totalBreakMinutes ? ` • Breaks: ${s.totalBreakMinutes}m` : '');
+          const lateBadge = s.shiftTiming?.isLate ? ` • ⏰ Late +${s.shiftTiming.lateMinutes}m` : '';
+          return `
           <div class="timeline-item" style="border-left: 3px solid #059669;">
             <div class="timeline-head"><strong>🟢 ${this.escHtml(s.name)}</strong><span>In: ${this.escHtml((s.loginTime || '').slice(0, 5))}</span></div>
-            <div style="font-size: 11px; color: var(--text-muted);">Currently on duty${s.loginGeofence?.siteName ? ` @ ${this.escHtml(s.loginGeofence.siteName)}` : ''}</div>
+            <div style="font-size: 11px; color: var(--text-muted);">On duty${s.loginGeofence?.siteName ? ` @ ${this.escHtml(s.loginGeofence.siteName)}` : ''}${lateBadge}${breakBadge}</div>
           </div>
-        `).join('');
-        const doneHtml = done.map(s => `
+        `;
+        }).join('');
+        const doneHtml = done.map(s => {
+          const extraTags = [];
+          if (s.totalBreakMinutes) extraTags.push(`☕ ${s.totalBreakMinutes}m break`);
+          if (s.shiftTiming?.isLate) extraTags.push(`⏰ Late +${s.shiftTiming.lateMinutes}m`);
+          if (s.shiftTiming?.isEarlyLeave) extraTags.push(`🏃 Early -${s.shiftTiming.earlyLeaveMinutes}m`);
+          const extraStr = extraTags.length ? ` • ${extraTags.join(' • ')}` : '';
+          return `
           <div class="timeline-item" style="border-left: 3px solid #2563EB;">
             <div class="timeline-head"><strong>✅ ${this.escHtml(s.name)}</strong><span>${this.escHtml((s.loginTime || '').slice(0, 5))} – ${this.escHtml((s.logoutTime || '--:--').slice(0, 5))}</span></div>
-            <div style="font-size: 11px; color: var(--text-muted);">${this.escHtml(s.durationStr || '0h 0m')} • ${this.escHtml(s.status || 'Completed')}</div>
+            <div style="font-size: 11px; color: var(--text-muted);">${this.escHtml(s.durationStr || '0h 0m')} • ${this.escHtml(s.status || 'Completed')}${this.escHtml(extraStr)}</div>
           </div>
-        `).join('');
+        `;
+        }).join('');
         todayEl.innerHTML = `<div style="display:flex;flex-direction:column;gap:6px;">${activeHtml}${doneHtml}</div>`;
       }
 
@@ -405,6 +552,9 @@ class AttendanceApp {
               <span class="chip status-pending">Half: ${r.halfDays}</span>
               <span class="chip status-followup_needed">Short: ${r.shortShifts}</span>
               <span class="chip">⏱️ ${this.escHtml(r.totalHoursStr)}</span>
+              ${r.totalBreakMinutes ? `<span class="chip">☕ Breaks: ${r.totalBreakMinutes}m</span>` : ''}
+              ${r.lateCount ? `<span class="chip timing-chip-late">⏰ Late: ${r.lateCount} (${r.totalLateMinutes}m)</span>` : ''}
+              ${r.earlyLeaveCount ? `<span class="chip timing-chip-early">🏃 Early: ${r.earlyLeaveCount}</span>` : ''}
             </div>
           </div>
         `).join('');
@@ -416,7 +566,7 @@ class AttendanceApp {
 
   switchEmployeeTab(tab) {
     this.empTab = tab;
-    for (const key of ['attendance', 'tasks']) {
+    for (const key of ['attendance', 'shifts', 'tasks']) {
       const panel = document.getElementById(`emp-tab-${key}`);
       const btn = document.getElementById(`emp-tab-btn-${key}`);
       if (panel) panel.style.display = key === tab ? 'flex' : 'none';
@@ -424,6 +574,8 @@ class AttendanceApp {
     }
     if (tab === 'tasks') {
       this.loadMyTasks();
+    } else if (tab === 'shifts') {
+      this.loadShiftBoard();
     }
   }
 
@@ -597,6 +749,18 @@ class AttendanceApp {
       if (statEmp) statEmp.innerText = String(this.cachedRoster.length);
       if (countEl) countEl.innerText = `${this.cachedRoster.length} Registered`;
 
+      try {
+        const logRes = await fetch(`${this.apiBase}/api/admin/client-logs`, {
+          headers: this.getAuthHeaders()
+        });
+        if (logRes.ok) {
+          const logData = await logRes.json();
+          const map = {};
+          for (const d of (logData.devices || [])) map[d.phone] = d;
+          this.cachedDeviceMap = map;
+        }
+      } catch {}
+
       this.populateEmployeeSelects();
       this.renderAdminRosterList();
     } catch {
@@ -622,6 +786,20 @@ class AttendanceApp {
         .map(e => `<option value="${this.escHtml(e.phone)}">${this.escHtml(e.name)}</option>`)
         .join('');
       if (prev) filterSel.value = prev;
+    }
+
+    const shiftEmpSel = document.getElementById('admin-shift-emp');
+    if (shiftEmpSel) {
+      const prev = shiftEmpSel.value;
+      const sorted = [...nonAdmins].sort((a, b) => {
+        if (a.assignedSite === 'Devasya' && b.assignedSite !== 'Devasya') return -1;
+        if (b.assignedSite === 'Devasya' && a.assignedSite !== 'Devasya') return 1;
+        return (a.name || '').localeCompare(b.name || '');
+      });
+      shiftEmpSel.innerHTML = sorted
+        .map(e => `<option value="${this.escHtml(e.phone)}">${this.escHtml(e.name)} [${this.escHtml(e.assignedSite || 'SW')}]</option>`)
+        .join('');
+      if (prev) shiftEmpSel.value = prev;
     }
   }
 
@@ -649,6 +827,10 @@ class AttendanceApp {
       const boundInfo = emp.boundDeviceId ? `${this.escHtml(emp.boundDeviceId.slice(0, 10))}...` : 'Unbound';
       const safeName = this.escHtml(emp.name);
       const safePhone = this.escHtml(emp.phone);
+      const devMeta = this.cachedDeviceMap[emp.phone];
+      const devBadge = devMeta
+        ? `<div style="margin-top: 6px;"><span class="device-pill">📲 ${this.escHtml(`${devMeta.manufacturer || ''} ${devMeta.model || ''}`.trim() || 'Phone')} • Android ${this.escHtml(devMeta.osVersion || '?')} • v${this.escHtml(devMeta.appVersion || '?')}${devMeta.totalErrors ? ` • ⚠️ ${devMeta.totalErrors} err` : ''}</span></div>`
+        : '';
 
       return `
         <div class="admin-emp-card">
@@ -665,12 +847,16 @@ class AttendanceApp {
             <div>📱 Bound: <span style="font-family: monospace;">${boundInfo}</span></div>
             <div>WA Group: <strong>${emp.inWhatsAppGroup ? '🟢 Active' : '⚪ Not Found'}</strong></div>
           </div>
+          ${devBadge}
           <div class="admin-card-actions">
             <button type="button" class="btn-admin-action" onclick="app.openAssignTaskModal('${safePhone}')">
               📋 Give Task
             </button>
             <button type="button" class="btn-admin-action" onclick="app.openEditShiftModal('${safePhone}')">
               ✏️ Edit Shift
+            </button>
+            <button type="button" class="btn-admin-action" onclick="app.openAdminClientLogs('${safePhone}', '${safeName}')">
+              🐞 Logs
             </button>
             ${emp.boundDeviceId ? `
               <button type="button" class="btn-admin-action danger" onclick="app.unlinkAdminDevice('${safePhone}')">
@@ -778,7 +964,9 @@ class AttendanceApp {
             <span class="chip prio-${this.escHtml(t.priority)}">${this.escHtml(t.priority.toUpperCase())}</span>
             <span class="chip sched">${t.scheduleType === 'once' ? 'Custom' : `🔁 ${this.escHtml(t.scheduleType)}`}</span>
             ${t.requireNote ? '<span class="chip req">📝 Note Req</span>' : ''}
+            ${t.requireImage ? '<span class="chip req">📷 Photo Req</span>' : ''}
             ${t.requireGpsOnSite ? '<span class="chip req">📍 GPS Req</span>' : ''}
+            ${t.completionImage ? '<span class="chip status-completed">📷 Photo Attached</span>' : ''}
             ${t.isOverdue ? '<span class="chip overdue">⏰ Overdue</span>' : ''}
           </div>
           <div class="task-meta-line">
@@ -868,6 +1056,8 @@ class AttendanceApp {
     document.getElementById('task-rec-followup-time').value = '';
     document.getElementById('task-req-note').checked = false;
     document.getElementById('task-req-gps').checked = false;
+    const reqImgCb = document.getElementById('task-req-image');
+    if (reqImgCb) reqImgCb.checked = false;
     document.getElementById('assign-task-error').style.display = 'none';
 
     this.onTaskScheduleChange();
@@ -905,6 +1095,7 @@ class AttendanceApp {
     const siteId = document.getElementById('task-site').value;
     const requireNote = document.getElementById('task-req-note').checked;
     const requireGpsOnSite = document.getElementById('task-req-gps').checked;
+    const requireImage = Boolean(document.getElementById('task-req-image')?.checked);
     const errBox = document.getElementById('assign-task-error');
     const btn = document.getElementById('btn-save-task');
 
@@ -928,6 +1119,7 @@ class AttendanceApp {
       scheduleType,
       siteId,
       requireNote,
+      requireImage,
       requireGpsOnSite
     };
 
@@ -989,6 +1181,22 @@ class AttendanceApp {
       gpsBox.style.display = 'none';
     }
 
+    const photoWrap = document.getElementById('detail-task-photo-wrap');
+    const photoImg = document.getElementById('detail-task-photo');
+    if (this._activeDetailImgUrl) {
+      try { URL.revokeObjectURL(this._activeDetailImgUrl); } catch {}
+      this._activeDetailImgUrl = null;
+    }
+    if (photoWrap && photoImg) {
+      if (task.completionImage) {
+        photoWrap.style.display = 'block';
+        photoImg.removeAttribute('src');
+        this.loadProtectedTaskImage(task.completionImage, photoImg);
+      } else {
+        photoWrap.style.display = 'none';
+      }
+    }
+
     const tlEl = document.getElementById('detail-task-timeline');
     tlEl.innerHTML = (task.updates || []).slice().reverse().map(u => `
       <div class="timeline-item">
@@ -996,7 +1204,7 @@ class AttendanceApp {
           <strong>${this.escHtml(u.byName)} (${this.escHtml(u.byRole)})</strong>
           <span>${this.formatDateTimeShort(u.createdAt)}</span>
         </div>
-        <div>${this.escHtml(u.note)}</div>
+        <div>${this.escHtml(u.note)}${u.imageFile ? ' <strong>[📷 Photo]</strong>' : ''}</div>
       </div>
     `).join('');
 
@@ -1005,9 +1213,28 @@ class AttendanceApp {
     document.getElementById('modal-task-detail').style.display = 'flex';
   }
 
+  async loadProtectedTaskImage(filename, imgEl) {
+    try {
+      const res = await fetch(`${this.apiBase}/api/task-images/${encodeURIComponent(filename)}`, {
+        headers: this.getAuthHeaders()
+      });
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      this._activeDetailImgUrl = objUrl;
+      imgEl.src = objUrl;
+    } catch (e) {
+      this.logDiag('warn', 'TASK_IMG', `Failed to load photo ${filename}`);
+    }
+  }
+
   closeTaskDetailModal() {
     document.getElementById('modal-task-detail').style.display = 'none';
     this.activeDetailTaskId = null;
+    if (this._activeDetailImgUrl) {
+      try { URL.revokeObjectURL(this._activeDetailImgUrl); } catch {}
+      this._activeDetailImgUrl = null;
+    }
   }
 
   async sendAdminTaskFollowup() {
@@ -1231,7 +1458,9 @@ class AttendanceApp {
             <span class="chip prio-${this.escHtml(t.priority)}">${this.escHtml(t.priority.toUpperCase())}</span>
             ${t.scheduleType !== 'once' ? `<span class="chip sched">🔁 ${this.escHtml(t.scheduleType)}</span>` : ''}
             ${t.requireNote ? '<span class="chip req">📝 Note Req</span>' : ''}
+            ${t.requireImage ? '<span class="chip req">📷 Photo Req</span>' : ''}
             ${t.requireGpsOnSite ? '<span class="chip req">📍 On-Site GPS</span>' : ''}
+            ${t.completionImage ? '<span class="chip status-completed">📷 Photo Saved</span>' : ''}
             ${t.pendingSync ? '<span class="chip status-pending">⏳ Pending Sync</span>' : ''}
             ${t.isOverdue ? '<span class="chip overdue">⏰ Overdue</span>' : ''}
           </div>
@@ -1275,9 +1504,18 @@ class AttendanceApp {
 
     const reqHtml = [];
     if (task.requireNote) reqHtml.push('<span class="chip req">📝 Note Required to Complete</span>');
+    if (task.requireImage) reqHtml.push('<span class="chip req">📷 Photo Proof Required</span>');
     if (task.requireGpsOnSite) reqHtml.push('<span class="chip req">📍 On-Site GPS Required to Complete</span>');
     if (!reqHtml.length) reqHtml.push('<span class="chip">✓ Standard Completion</span>');
     document.getElementById('emp-upd-reqs').innerHTML = reqHtml.join('');
+
+    this.clearEmpTaskPhoto();
+    const photoLabel = document.getElementById('emp-upd-photo-label');
+    if (photoLabel) {
+      photoLabel.innerText = task.requireImage
+        ? '📷 Completion Photo Proof (Required for Done):'
+        : '📷 Attach / Capture Photo (Optional):';
+    }
 
     const gpsBox = document.getElementById('emp-upd-gps-box');
     gpsBox.style.display = task.requireGpsOnSite ? 'block' : 'none';
@@ -1328,6 +1566,63 @@ class AttendanceApp {
   closeEmployeeTaskModal() {
     document.getElementById('modal-emp-task-update').style.display = 'none';
     this.activeEmpTaskId = null;
+    this.clearEmpTaskPhoto();
+  }
+
+  clearEmpTaskPhoto() {
+    this.pendingTaskPhotoBase64 = null;
+    const input = document.getElementById('emp-upd-photo-input');
+    const wrap = document.getElementById('emp-upd-photo-preview-wrap');
+    const img = document.getElementById('emp-upd-photo-preview');
+    if (input) input.value = '';
+    if (img) img.removeAttribute('src');
+    if (wrap) wrap.style.display = 'none';
+  }
+
+  onEmpTaskPhotoSelected(ev) {
+    const file = ev?.target?.files?.[0];
+    if (!file) return;
+    const errBox = document.getElementById('emp-upd-error');
+    if (errBox) errBox.style.display = 'none';
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxDim = 1024;
+          let w = img.width;
+          let h = img.height;
+          if (w > maxDim || h > maxDim) {
+            if (w >= h) {
+              h = Math.round((h * maxDim) / w);
+              w = maxDim;
+            } else {
+              w = Math.round((w * maxDim) / h);
+              h = maxDim;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          const compressed = canvas.toDataURL('image/jpeg', 0.72);
+          this.pendingTaskPhotoBase64 = compressed;
+          const prevImg = document.getElementById('emp-upd-photo-preview');
+          const prevWrap = document.getElementById('emp-upd-photo-preview-wrap');
+          if (prevImg) prevImg.src = compressed;
+          if (prevWrap) prevWrap.style.display = 'block';
+        } catch (e) {
+          this.logDiag('error', 'PHOTO_COMPRESS', e?.message || 'Image compress failed');
+        }
+      };
+      img.onerror = () => {
+        this.logDiag('error', 'PHOTO_READ', 'Could not decode selected image');
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
   }
 
   async submitEmployeeTaskUpdate() {
@@ -1344,6 +1639,11 @@ class AttendanceApp {
       errBox.style.display = 'block';
       return;
     }
+    if (status === 'completed' && task?.requireImage && !this.pendingTaskPhotoBase64 && !task?.completionImage) {
+      errBox.innerText = '⚠️ Photo proof is required before marking this task Done.';
+      errBox.style.display = 'block';
+      return;
+    }
     if (status === 'completed' && task?.requireGpsOnSite && !this.userCoords) {
       errBox.innerText = '⚠️ High-accuracy GPS fix is still acquiring. Tap Refresh GPS and retry.';
       errBox.style.display = 'block';
@@ -1357,6 +1657,9 @@ class AttendanceApp {
       status,
       note
     };
+    if (this.pendingTaskPhotoBase64) {
+      payload.imageBase64 = this.pendingTaskPhotoBase64;
+    }
     if (this.userCoords) {
       payload.lat = this.userCoords.lat;
       payload.lng = this.userCoords.lng;
@@ -1736,15 +2039,25 @@ class AttendanceApp {
       });
       if (!res.ok) return;
       const data = await res.json();
+      if (data.todaySchedule) {
+        this.todaySchedule = data.todaySchedule;
+        this.renderDashboardHeader();
+      }
       if (data.active && data.shift) {
         const s = data.shift;
         const tsIso = s.timestamp ? s.timestamp.replace(' ', 'T') : `${s.startDate}T${s.loginTime}`;
         const ms = new Date(tsIso).getTime();
+        this.activeBreak = s.activeBreak || null;
+        this.totalBreakMinutes = Number(s.totalBreakMinutes || 0);
+        this.shiftTiming = s.shiftTiming || null;
         this.activeShift = {
           date: s.startDate || new Date().toISOString().slice(0, 10),
           loginTimestamp: isNaN(ms) ? Date.now() : ms,
           loginTimeStr: (s.loginTime || '').slice(0, 5) || '--:--',
-          siteName: s.loginGeofence?.siteName || this.currentEmployee.assignedSite || 'Workplace'
+          siteName: s.loginGeofence?.siteName || this.currentEmployee.assignedSite || 'Workplace',
+          activeBreak: this.activeBreak,
+          totalBreakMinutes: this.totalBreakMinutes,
+          shiftTiming: this.shiftTiming
         };
         localStorage.setItem('app_active_shift', JSON.stringify(this.activeShift));
         this.startDutyTimer();
@@ -1759,9 +2072,12 @@ class AttendanceApp {
     if (!raw) return;
     try {
       const shift = JSON.parse(raw);
-      const todayStr = new Date().toISOString().slice(0, 10);
-      if (shift.date === todayStr) {
+      const ageHours = shift.loginTimestamp ? (Date.now() - shift.loginTimestamp) / 3600000 : 99;
+      if (shift && ageHours >= 0 && ageHours < 16) {
         this.activeShift = shift;
+        this.activeBreak = shift.activeBreak || null;
+        this.totalBreakMinutes = Number(shift.totalBreakMinutes || 0);
+        this.shiftTiming = shift.shiftTiming || null;
         this.startDutyTimer();
       } else {
         localStorage.removeItem('app_active_shift');
@@ -1776,15 +2092,32 @@ class AttendanceApp {
     const actView = document.getElementById('duty-active-view');
     const dutyBadge = document.getElementById('dash-duty-badge');
     const loginMeta = document.getElementById('dash-login-meta');
+    const timingRow = document.getElementById('dash-timing-row');
 
     if (inactView) inactView.style.display = 'none';
     if (actView) actView.style.display = 'block';
     if (dutyBadge) {
-      dutyBadge.className = 'duty-status-badge active';
-      dutyBadge.innerText = '🟢 DUTY ACTIVE';
+      if (this.activeBreak) {
+        dutyBadge.className = 'duty-status-badge on-break';
+        dutyBadge.innerText = `☕ ON ${String(this.activeBreak.typeLabel || 'BREAK').toUpperCase()}`;
+      } else {
+        dutyBadge.className = 'duty-status-badge active';
+        dutyBadge.innerText = '🟢 DUTY ACTIVE';
+      }
     }
     if (loginMeta && this.activeShift) {
       loginMeta.innerText = `Punched in at: ${this.activeShift.loginTimeStr} (${this.activeShift.siteName})`;
+    }
+    if (timingRow) {
+      if (this.shiftTiming && this.shiftTiming.hasSchedule) {
+        timingRow.style.display = 'flex';
+        const label = this.shiftTiming.isLate
+          ? `<span class="chip timing-chip-late">⏰ Late Arrival (+${this.shiftTiming.lateMinutes}m)</span>`
+          : `<span class="chip timing-chip-ok">✓ On Time (${this.escHtml(this.shiftTiming.scheduledStart)}–${this.escHtml(this.shiftTiming.scheduledEnd)})</span>`;
+        timingRow.innerHTML = label;
+      } else {
+        timingRow.style.display = 'none';
+      }
     }
 
     const updateTimer = () => {
@@ -1794,6 +2127,25 @@ class AttendanceApp {
       const pad = n => String(n).padStart(2, '0');
       const timerEl = document.getElementById('dash-elapsed-timer');
       if (timerEl) timerEl.innerText = `${pad(Math.floor(totalSec / 3600))}h ${pad(Math.floor((totalSec % 3600) / 60))}m ${pad(totalSec % 60)}s`;
+
+      const breakBanner = document.getElementById('dash-break-banner');
+      if (breakBanner) {
+        if (this.activeBreak && this.activeBreak.startTimestamp) {
+          const bStartMs = new Date(this.activeBreak.startTimestamp.replace(' ', 'T')).getTime();
+          const bSec = isNaN(bStartMs) ? 0 : Math.max(0, Math.floor((Date.now() - bStartMs) / 1000));
+          const bMin = Math.floor(bSec / 60);
+          const bRem = bSec % 60;
+          breakBanner.style.display = 'block';
+          breakBanner.className = 'break-status-banner active';
+          breakBanner.innerText = `☕ ${this.activeBreak.typeLabel || 'Break'} running: ${pad(bMin)}m ${pad(bRem)}s • Resume inside site GPS`;
+        } else if (this.totalBreakMinutes > 0) {
+          breakBanner.style.display = 'block';
+          breakBanner.className = 'break-status-banner';
+          breakBanner.innerText = `☕ Breaks taken today: ${this.totalBreakMinutes}m (no target deduction)`;
+        } else {
+          breakBanner.style.display = 'none';
+        }
+      }
 
       const diffHours = diffMs / 3600000;
       const progFill = document.getElementById('duty-progress-fill');
@@ -1830,13 +2182,20 @@ class AttendanceApp {
     if (this.dutyTimerInterval) clearInterval(this.dutyTimerInterval);
     this.dutyTimerInterval = null;
     this.activeShift = null;
+    this.activeBreak = null;
+    this.totalBreakMinutes = 0;
+    this.shiftTiming = null;
     localStorage.removeItem('app_active_shift');
 
     const inactView = document.getElementById('duty-inactive-view');
     const actView = document.getElementById('duty-active-view');
     const dutyBadge = document.getElementById('dash-duty-badge');
+    const breakBanner = document.getElementById('dash-break-banner');
+    const timingRow = document.getElementById('dash-timing-row');
     if (inactView) inactView.style.display = 'block';
     if (actView) actView.style.display = 'none';
+    if (breakBanner) breakBanner.style.display = 'none';
+    if (timingRow) timingRow.style.display = 'none';
     if (dutyBadge) {
       dutyBadge.className = 'duty-status-badge';
       dutyBadge.innerText = '⚪ NOT PUNCHED IN';
@@ -1847,13 +2206,351 @@ class AttendanceApp {
   updateButtonStates() {
     const btnIn = document.getElementById('btn-punch-in');
     const btnOut = document.getElementById('btn-punch-out');
+    const btnBreak = document.getElementById('btn-break-toggle');
     if (!btnIn || !btnOut) return;
     if (this.activeShift) {
       btnIn.disabled = true;
       btnOut.disabled = !this.isInsideGeofence;
+      if (btnBreak) {
+        btnBreak.style.display = 'flex';
+        if (this.activeBreak) {
+          btnBreak.className = 'punch-btn punch-resume';
+          btnBreak.innerHTML = '<span class="btn-icon">🔄</span><span class="btn-text">RESUME DUTY (ON-SITE)</span>';
+          btnBreak.disabled = !this.isInsideGeofence;
+        } else {
+          btnBreak.className = 'punch-btn punch-break';
+          btnBreak.innerHTML = '<span class="btn-icon">☕</span><span class="btn-text">LUNCH BREAK / TIMEOUT</span>';
+          btnBreak.disabled = false;
+        }
+      }
     } else {
       btnIn.disabled = !this.isInsideGeofence;
       btnOut.disabled = true;
+      if (btnBreak) btnBreak.style.display = 'none';
+    }
+  }
+
+  // --- LUNCH BREAK & TIMEOUT ---
+  toggleBreakAction() {
+    if (!this.activeShift) return;
+    if (this.activeBreak) {
+      if (!this.isInsideGeofence) {
+        alert('Resume Duty requires being inside your authorized workplace geofence! Refresh GPS once inside the site.');
+        return;
+      }
+      this.executeBreak('END_BREAK', this.activeBreak.type || 'lunch', '');
+      return;
+    }
+    this.openBreakModal();
+  }
+
+  openBreakModal() {
+    this.selectedBreakType = 'lunch';
+    document.getElementById('break-opt-lunch')?.classList.add('active');
+    document.getElementById('break-opt-timeout')?.classList.remove('active');
+    const noteEl = document.getElementById('break-note-input');
+    if (noteEl) noteEl.value = '';
+    const errEl = document.getElementById('break-modal-error');
+    if (errEl) errEl.style.display = 'none';
+    document.getElementById('modal-break').style.display = 'flex';
+  }
+
+  closeBreakModal() {
+    document.getElementById('modal-break').style.display = 'none';
+  }
+
+  selectBreakType(kind) {
+    this.selectedBreakType = kind === 'timeout' ? 'timeout' : 'lunch';
+    document.getElementById('break-opt-lunch')?.classList.toggle('active', this.selectedBreakType === 'lunch');
+    document.getElementById('break-opt-timeout')?.classList.toggle('active', this.selectedBreakType === 'timeout');
+  }
+
+  async confirmStartBreak() {
+    const note = (document.getElementById('break-note-input')?.value || '').trim();
+    const ok = await this.executeBreak('START_BREAK', this.selectedBreakType, note);
+    if (ok) this.closeBreakModal();
+  }
+
+  async executeBreak(action, breakType = 'lunch', note = '') {
+    const errEl = document.getElementById('break-modal-error');
+    if (errEl) errEl.style.display = 'none';
+    const payload = {
+      clientEventId: 'BRK_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+      action,
+      breakType,
+      note,
+      employeeName: this.currentEmployee?.name || '',
+      phone: this.currentEmployee?.phone || '',
+      siteId: this.activeSite?.id || this.currentEmployee?.assignedSite || 'SW_Office',
+      lat: this.userCoords?.lat ?? null,
+      lng: this.userCoords?.lng ?? null,
+      timestamp: new Date().toISOString()
+    };
+
+    try {
+      const res = await fetch(`${this.apiBase}/api/attendance/break`, {
+        method: 'POST',
+        headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (res.status === 401) {
+        this.handleUnauthorized();
+        return false;
+      }
+      if (!res.ok || !data.success) {
+        const msg = data.error || 'Break action failed.';
+        this.logDiag('warn', 'BREAK_ERR', msg, { action });
+        if (action === 'START_BREAK' && errEl) {
+          errEl.innerText = `⚠️ ${msg}`;
+          errEl.style.display = 'block';
+        } else {
+          alert(`⚠️ ${msg}`);
+        }
+        return false;
+      }
+
+      this.activeBreak = data.activeBreak || null;
+      this.totalBreakMinutes = Number(data.totalBreakMinutes || 0);
+      if (this.activeShift) {
+        this.activeShift.activeBreak = this.activeBreak;
+        this.activeShift.totalBreakMinutes = this.totalBreakMinutes;
+        localStorage.setItem('app_active_shift', JSON.stringify(this.activeShift));
+      }
+      this.logDiag('info', 'BREAK', `${action} recorded`, { breakType, totalBreakMinutes: this.totalBreakMinutes });
+      this.startDutyTimer();
+      return true;
+    } catch (e) {
+      this.logDiag('error', 'BREAK_NET', e?.message || 'Break network failure');
+      alert('⚠️ Server connection required to update break status.');
+      return false;
+    }
+  }
+
+  // --- SITE SHIFT ROSTER BOARD (STAFF & ADMIN) ---
+  formatShiftBadgeClass(entry) {
+    if (!entry || entry.isRotationalUnassigned) return 'shift-pill unassigned';
+    if (entry.isOff) return 'shift-pill off';
+    const hr = Number(String(entry.shiftStart || '09:00').slice(0, 2));
+    if (hr >= 16 || hr < 5) return 'shift-pill night';
+    return 'shift-pill';
+  }
+
+  renderShiftBoardHtml(boardData) {
+    const days = boardData?.days || [];
+    if (!days.length) {
+      return '<p style="text-align: center; color: var(--text-muted); font-size: 13px; padding: 12px 0;">No staff registered for this site.</p>';
+    }
+    return days.map(day => {
+      const dObj = new Date(`${day.date}T00:00:00Z`);
+      const dLabel = isNaN(dObj.getTime())
+        ? day.date
+        : dObj.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', timeZone: 'UTC' });
+      const rows = (day.entries || []).map(entry => {
+        const pillText = entry.isOff
+          ? 'OFF'
+          : (entry.isRotationalUnassigned ? 'Unassigned' : `${entry.shiftStart}–${entry.shiftEnd}`);
+        const badgeCls = this.formatShiftBadgeClass(entry);
+        return `
+          <div class="shift-staff-row">
+            <div>
+              <strong>${this.escHtml(entry.name)}</strong>
+              <span style="font-size: 11px; color: var(--text-muted); margin-left: 4px;">(${this.escHtml(entry.assignedSite || '')})</span>
+            </div>
+            <span class="${badgeCls}">${this.escHtml(pillText)}</span>
+          </div>
+        `;
+      }).join('');
+      return `
+        <div class="shift-day-card">
+          <div class="shift-day-head">
+            <span>📅 ${this.escHtml(dLabel)}</span>
+            <span style="font-size: 11px; color: var(--text-muted);">${(day.entries || []).length} staff</span>
+          </div>
+          ${rows || '<div style="font-size: 12px; color: var(--text-muted);">No staff listed</div>'}
+        </div>
+      `;
+    }).join('');
+  }
+
+  async loadShiftBoard() {
+    const siteSel = document.getElementById('emp-shift-site');
+    const siteId = siteSel?.value || this.currentEmployee?.assignedSite || 'Devasya';
+    const bannerEl = document.getElementById('emp-my-shift-banner');
+    const listEl = document.getElementById('emp-shift-board-list');
+    try {
+      const res = await fetch(`${this.apiBase}/api/shifts/roster?site=${encodeURIComponent(siteId)}&days=7`, {
+        headers: this.getAuthHeaders()
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.myTodayShift) {
+        this.todaySchedule = data.myTodayShift;
+        this.renderDashboardHeader();
+        if (bannerEl) {
+          const my = data.myTodayShift;
+          bannerEl.innerText = my.isOff
+            ? '🏖️ Today: Weekly Off (OFF)'
+            : (my.isRotationalUnassigned
+              ? '🗓️ Today: Rotational — check roster below or contact Admin'
+              : `⏰ Your Shift Today: ${my.shiftStart} – ${my.shiftEnd} (${my.siteId}, Grace ${my.graceMinutes}m)`);
+        }
+      }
+      if (listEl) listEl.innerHTML = this.renderShiftBoardHtml(data);
+    } catch {
+      if (listEl) listEl.innerHTML = '<p style="color: var(--danger); font-size: 13px; text-align: center;">Failed to load shift roster.</p>';
+    }
+  }
+
+  onAdminShiftPresetChange() {
+    const presetVal = document.getElementById('admin-shift-preset')?.value || 'morning_8h';
+    const startEl = document.getElementById('admin-shift-start');
+    const endEl = document.getElementById('admin-shift-end');
+    const customRow = document.getElementById('admin-shift-custom-row');
+    const map = {
+      morning_8h: ['08:00', '16:00'],
+      evening_8h: ['16:00', '00:00'],
+      night_8h: ['00:00', '08:00'],
+      day_12h: ['08:00', '20:00'],
+      night_12h: ['20:00', '08:00'],
+      general_9h: ['09:00', '18:00']
+    };
+    if (customRow) customRow.style.display = presetVal === 'off' ? 'none' : 'grid';
+    if (map[presetVal] && startEl && endEl) {
+      startEl.value = map[presetVal][0];
+      endEl.value = map[presetVal][1];
+    }
+  }
+
+  async loadAdminShiftBoard() {
+    const siteId = document.getElementById('admin-shift-site')?.value || 'Devasya';
+    const listEl = document.getElementById('admin-shift-board-list');
+    try {
+      const res = await fetch(`${this.apiBase}/api/admin/shifts/roster?site=${encodeURIComponent(siteId)}&days=7`, {
+        headers: this.getAuthHeaders()
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (listEl) listEl.innerHTML = this.renderShiftBoardHtml(data);
+    } catch {
+      if (listEl) listEl.innerHTML = '<p style="color: var(--danger); font-size: 13px; text-align: center;">Failed to load site roster.</p>';
+    }
+  }
+
+  async submitAdminShiftSchedule() {
+    const phone = document.getElementById('admin-shift-emp')?.value || '';
+    const startDate = document.getElementById('admin-shift-date')?.value || '';
+    const presetId = document.getElementById('admin-shift-preset')?.value || 'morning_8h';
+    const days = Number(document.getElementById('admin-shift-days')?.value || 1);
+    const shiftStart = document.getElementById('admin-shift-start')?.value || '08:00';
+    const shiftEnd = document.getElementById('admin-shift-end')?.value || '16:00';
+    const graceMinutes = Number(document.getElementById('admin-shift-grace')?.value ?? 15);
+    const siteId = document.getElementById('admin-shift-site')?.value || 'Devasya';
+    const errEl = document.getElementById('admin-shift-error');
+    const btn = document.getElementById('btn-save-shift-roster');
+
+    if (errEl) errEl.style.display = 'none';
+    if (!phone) {
+      if (errEl) {
+        errEl.innerText = '⚠️ Select an employee.';
+        errEl.style.display = 'block';
+      }
+      return;
+    }
+
+    const payload = {
+      phone,
+      startDate,
+      days,
+      siteId: siteId === 'ALL' ? 'Devasya' : siteId,
+      graceMinutes,
+      isOff: presetId === 'off'
+    };
+    if (presetId !== 'custom') {
+      payload.presetId = presetId;
+    } else {
+      payload.shiftStart = shiftStart;
+      payload.shiftEnd = shiftEnd;
+    }
+
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch(`${this.apiBase}/api/admin/shifts/roster`, {
+        method: 'POST',
+        headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        const listEl = document.getElementById('admin-shift-board-list');
+        if (listEl && data.board) listEl.innerHTML = this.renderShiftBoardHtml(data.board);
+      } else if (errEl) {
+        errEl.innerText = `⚠️ ${data.error || 'Failed to save shift schedule.'}`;
+        errEl.style.display = 'block';
+      }
+    } catch {
+      if (errEl) {
+        errEl.innerText = '⚠️ Connection error saving roster.';
+        errEl.style.display = 'block';
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  // --- ADMIN CLIENT LOGS INSPECTOR ---
+  openAdminClientLogs(phone, name = '') {
+    this.activeClientLogPhone = phone;
+    const titleEl = document.getElementById('client-logs-title');
+    if (titleEl) titleEl.innerText = `🐞 Device Logs — ${name || phone}`;
+    document.getElementById('modal-client-logs').style.display = 'flex';
+    this.refreshActiveClientLogs();
+  }
+
+  closeClientLogsModal() {
+    document.getElementById('modal-client-logs').style.display = 'none';
+    this.activeClientLogPhone = null;
+  }
+
+  async refreshActiveClientLogs() {
+    if (!this.activeClientLogPhone) return;
+    const metaEl = document.getElementById('client-logs-device-meta');
+    const streamEl = document.getElementById('client-logs-stream');
+    if (streamEl) streamEl.innerHTML = '<p style="color: var(--text-muted); font-size: 12px;">Loading logs...</p>';
+
+    try {
+      const res = await fetch(`${this.apiBase}/api/admin/client-logs?phone=${encodeURIComponent(this.activeClientLogPhone)}&limit=120`, {
+        headers: this.getAuthHeaders()
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      const d = data.device;
+      if (metaEl) {
+        metaEl.innerHTML = d
+          ? `<div><strong>${this.escHtml(`${d.manufacturer || ''} ${d.model || ''}`.trim() || 'Unknown Device')}</strong> (${this.escHtml(d.platform || 'android')})</div>
+             <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Android ${this.escHtml(d.osVersion || '?')} (SDK ${this.escHtml(d.androidSDKVersion ?? '?')}) • WebView ${this.escHtml(d.webViewVersion || '?')} • App v${this.escHtml(d.appVersion || '?')}</div>
+             <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Last seen: ${this.formatDateTimeShort(d.lastSeenAt)} • Stored: ${d.totalLogsStored || 0} • Errors: ${d.totalErrors || 0}</div>`
+          : 'No device telemetry uploaded yet from this employee.';
+      }
+
+      const logs = data.logs || [];
+      if (!logs.length) {
+        if (streamEl) streamEl.innerHTML = '<p style="color: var(--text-muted); font-size: 12px; padding: 12px 0; text-align: center;">No logs uploaded for this device yet.</p>';
+        return;
+      }
+      if (streamEl) {
+        streamEl.innerHTML = logs.map(l => `
+          <div class="log-entry-row level-${this.escHtml(l.level || 'info')}">
+            <div style="display: flex; justify-content: space-between; font-size: 10px; color: var(--text-muted); margin-bottom: 2px;">
+              <strong>[${this.escHtml((l.level || 'info').toUpperCase())}] ${this.escHtml(l.tag || 'APP')} • v${this.escHtml(l.appVersion || '?')}</strong>
+              <span>${this.formatDateTimeShort(l.ts || l.serverTs)}</span>
+            </div>
+            <div>${this.escHtml(l.message || '')}</div>
+          </div>
+        `).join('');
+      }
+    } catch {
+      if (streamEl) streamEl.innerHTML = '<p style="color: var(--danger); font-size: 12px;">Failed to load logs from server.</p>';
     }
   }
 
@@ -2030,6 +2727,7 @@ class AttendanceApp {
     };
 
     let serverSuccess = false;
+    let punchResponse = null;
     try {
       const controller = new AbortController();
       const id = setTimeout(() => controller.abort(), 5000);
@@ -2044,8 +2742,13 @@ class AttendanceApp {
         this.handleUnauthorized();
         return;
       }
-      if (response.ok) serverSuccess = true;
-    } catch {}
+      if (response.ok) {
+        serverSuccess = true;
+        try { punchResponse = await response.json(); } catch {}
+      }
+    } catch (err) {
+      this.logDiag('warn', 'PUNCH_OFFLINE', `${action} queued offline: ${err?.message || 'network timeout'}`);
+    }
 
     if (!serverSuccess) {
       let queue = [];
@@ -2057,31 +2760,42 @@ class AttendanceApp {
 
     if (action === 'LOGIN') {
       const now = new Date();
+      this.shiftTiming = punchResponse?.timing || null;
+      this.activeBreak = null;
+      this.totalBreakMinutes = 0;
       this.activeShift = {
         date: now.toISOString().slice(0, 10),
         loginTimestamp: now.getTime(),
         loginTimeStr: now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
-        siteName: this.activeSite.shortName
+        siteName: this.activeSite.shortName,
+        shiftTiming: this.shiftTiming,
+        activeBreak: null,
+        totalBreakMinutes: 0
       };
       localStorage.setItem('app_active_shift', JSON.stringify(this.activeShift));
+      this.logDiag('info', 'PUNCH_IN', `${this.activeSite.shortName} (${serverSuccess ? 'online' : 'offline'})`, this.shiftTiming);
       this.startDutyTimer();
 
       if (serverSuccess) {
-        alert(`✅ PUNCH IN Recorded!\nName: ${this.currentEmployee.name}\nSite: ${this.activeSite.shortName}\nTime: ${this.activeShift.loginTimeStr}\n\nBroadcast sent to WhatsApp group!`);
+        const lateNote = this.shiftTiming?.isLate ? `\n⏰ Late Arrival: +${this.shiftTiming.lateMinutes}m` : '';
+        alert(`✅ PUNCH IN Recorded!\nName: ${this.currentEmployee.name}\nSite: ${this.activeSite.shortName}\nTime: ${this.activeShift.loginTimeStr}${lateNote}\n\nBroadcast sent to WhatsApp group!`);
       } else if (confirm('✅ Punch In saved locally for auto-sync.\n\nSend check-in directly to WhatsApp group now?')) {
         const mapLink = `https://maps.google.com/?q=${this.userCoords.lat},${this.userCoords.lng}`;
         window.location.href = `whatsapp://send?text=${encodeURIComponent(`Login ${this.activeSite.shortName}\n${mapLink}`)}`;
       }
     } else if (action === 'LOGOUT') {
+      this.logDiag('info', 'PUNCH_OUT', `${this.activeSite.shortName} (${serverSuccess ? 'online' : 'offline'})`, punchResponse?.timing);
       this.stopDutyTimer();
       if (serverSuccess) {
-        alert(`🏁 PUNCH OUT Recorded!\nGreat work today, ${this.currentEmployee.name}!`);
+        const earlyNote = punchResponse?.timing?.isEarlyLeave ? `\n⚠️ Early Leave: -${punchResponse.timing.earlyLeaveMinutes}m` : '';
+        alert(`🏁 PUNCH OUT Recorded!\nGreat work today, ${this.currentEmployee.name}!${earlyNote}`);
       } else if (confirm('🏁 Punch Out saved locally for auto-sync.\n\nSend logout notice directly to WhatsApp group now?')) {
         const mapLink = `https://maps.google.com/?q=${this.userCoords.lat},${this.userCoords.lng}`;
         window.location.href = `whatsapp://send?text=${encodeURIComponent(`Logout ${this.activeSite.shortName}\n${mapLink}`)}`;
       }
     }
     this.updateButtonStates();
+    this.flushDiagLogs();
   }
 
   // --- ADMIN PIN ACCESS (SERVER-VERIFIED) ---
@@ -2217,6 +2931,7 @@ class AttendanceApp {
           if (progWrap) progWrap.style.display = 'none';
         }
       } catch (err) {
+        this.logDiag('error', 'UPDATER', err?.message || 'Update install failed');
         if (errBox) {
           errBox.innerText = `⚠️ ${err?.message || 'Could not download update in app.'}`;
           errBox.style.display = 'block';
