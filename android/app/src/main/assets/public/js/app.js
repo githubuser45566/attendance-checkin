@@ -1,6 +1,8 @@
-// Smart Attendance Native App Controller v1.0.6 (Redesigned UI, Silent Device Logs, Breaks, Photo Proof & Devasya Shift Roster)
+// Smart Attendance Native App Controller v1.0.7 (Personal Shifts, Custom Dates & Offline-First OTA Web Updates)
 
-const APP_VERSION = '1.0.6';
+const APP_VERSION = '1.0.7';
+const APP_WEB_VERSION = '1.0.7.0';
+const NATIVE_VERSION_CODE = 8;
 const PRIMARY_API = 'https://upbeat-greedily-rewire.ngrok-free.dev';
 const LOCAL_API = 'http://192.168.1.41:5055';
 const ADMIN_PHONES = ['9334057028', '9958360040'];
@@ -48,7 +50,7 @@ class AttendanceApp {
     this.activeEmpTaskId = null;
     this.tasksOfflineMode = false;
 
-    // v1.0.6 state: silent diagnostics, break tracking, task photo proof, roster timing
+    // v1.0.7 state: silent diagnostics, break tracking, task photo proof, custom date selection & OTA
     this.deviceInfo = {};
     this.activeBreak = null;
     this.totalBreakMinutes = 0;
@@ -60,6 +62,8 @@ class AttendanceApp {
     this.activeClientLogPhone = null;
     this._flushingDiagLogs = false;
     this._activeDetailImgUrl = null;
+    this.selectedAdminShiftDates = [];
+    this._otaChecking = false;
   }
 
   escHtml(str) {
@@ -219,6 +223,7 @@ class AttendanceApp {
             this.syncActiveShiftFromServer();
             this.syncOfflineQueues();
             this.flushDiagLogs();
+            this.checkOtaWebUpdate();
             if (this.isCurrentUserAdmin() && document.getElementById('screen-admin-dashboard').style.display !== 'none') {
               this.refreshAdminData();
             } else {
@@ -322,13 +327,6 @@ class AttendanceApp {
       adminShiftSite.innerHTML = `${optionsHtml}<option value="ALL">All Sites</option>`;
       adminShiftSite.value = prev;
     }
-
-    const empShiftSite = document.getElementById('emp-shift-site');
-    if (empShiftSite) {
-      const prev = empShiftSite.value || this.currentEmployee?.assignedSite || 'Devasya';
-      empShiftSite.innerHTML = optionsHtml;
-      if (SITES[prev]) empShiftSite.value = prev;
-    }
   }
 
   // --- HARDWARE DEVICE IDENTITY ---
@@ -368,7 +366,7 @@ class AttendanceApp {
     const devEl = document.getElementById('dash-device-id');
     if (devEl) devEl.innerText = `Device: ${this.deviceId.slice(0, 12)}`;
     const verEl = document.getElementById('dash-app-version');
-    if (verEl) verEl.innerText = `v${APP_VERSION}`;
+    if (verEl) verEl.innerText = APP_WEB_VERSION === `${APP_VERSION}.0` ? `v${APP_VERSION}` : `v${APP_WEB_VERSION}`;
   }
 
   // --- BRANDING & LOGO ---
@@ -410,7 +408,9 @@ class AttendanceApp {
 
     if (empName) empName.innerText = this.currentEmployee.name || 'Staff Member';
     const sched = this.todaySchedule && !this.todaySchedule.isRotationalUnassigned
-      ? (this.todaySchedule.isOff ? 'OFF (Weekly Off)' : `${this.todaySchedule.shiftStart} – ${this.todaySchedule.shiftEnd}`)
+      ? (this.todaySchedule.isOff
+          ? (this.todaySchedule.offKind === 'approved_off' ? 'Approved Off' : 'OFF (Weekly Off)')
+          : `${this.todaySchedule.shiftStart} – ${this.todaySchedule.shiftEnd}`)
       : null;
     const shiftStart = this.currentEmployee.shiftStart || '09:00';
     const shiftEnd = this.currentEmployee.shiftEnd || '18:00';
@@ -472,10 +472,7 @@ class AttendanceApp {
       if (btn) btn.classList.toggle('active', key === tab);
     }
     if (tab === 'shifts') {
-      const dEl = document.getElementById('admin-shift-date');
-      if (dEl && !dEl.value) {
-        dEl.value = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
-      }
+      this.initAdminCustomDatePicker();
       this.populateSiteDropdowns();
       this.populateEmployeeSelects();
       this.loadAdminShiftBoard();
@@ -2327,13 +2324,24 @@ class AttendanceApp {
     }
   }
 
-  // --- SITE SHIFT ROSTER BOARD (STAFF & ADMIN) ---
+  // --- PERSONAL & SITE SHIFT SCHEDULE ---
   formatShiftBadgeClass(entry) {
     if (!entry || entry.isRotationalUnassigned) return 'shift-pill unassigned';
-    if (entry.isOff) return 'shift-pill off';
+    if (entry.isOff) {
+      return entry.offKind === 'approved_off' ? 'shift-pill approved-off' : 'shift-pill off';
+    }
     const hr = Number(String(entry.shiftStart || '09:00').slice(0, 2));
     if (hr >= 16 || hr < 5) return 'shift-pill night';
     return 'shift-pill';
+  }
+
+  formatShiftPillLabel(entry) {
+    if (!entry) return '--';
+    if (entry.isOff) {
+      return entry.offKind === 'approved_off' ? '✅ Approved Off' : '🏖️ Weekly Off';
+    }
+    if (entry.isRotationalUnassigned) return 'Not Scheduled';
+    return `${entry.shiftStart}–${entry.shiftEnd}`;
   }
 
   renderShiftBoardHtml(boardData) {
@@ -2347,9 +2355,7 @@ class AttendanceApp {
         ? day.date
         : dObj.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', timeZone: 'UTC' });
       const rows = (day.entries || []).map(entry => {
-        const pillText = entry.isOff
-          ? 'OFF'
-          : (entry.isRotationalUnassigned ? 'Unassigned' : `${entry.shiftStart}–${entry.shiftEnd}`);
+        const pillText = this.formatShiftPillLabel(entry);
         const badgeCls = this.formatShiftBadgeClass(entry);
         return `
           <div class="shift-staff-row">
@@ -2373,13 +2379,36 @@ class AttendanceApp {
     }).join('');
   }
 
+  renderPersonalShiftScheduleHtml(scheduleList) {
+    if (!Array.isArray(scheduleList) || !scheduleList.length) {
+      return '<p style="text-align: center; color: var(--text-muted); font-size: 13px; padding: 12px 0;">No upcoming shifts assigned yet.</p>';
+    }
+    const todayIso = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+    return scheduleList.map(entry => {
+      const dObj = new Date(`${entry.date}T00:00:00Z`);
+      const dLabel = isNaN(dObj.getTime())
+        ? entry.date
+        : dObj.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', timeZone: 'UTC' });
+      const isToday = entry.date === todayIso;
+      const badgeCls = this.formatShiftBadgeClass(entry);
+      const pillText = this.formatShiftPillLabel(entry);
+      return `
+        <div class="shift-staff-row" style="padding: 9px 10px; background: ${isToday ? '#F0F9FF' : '#FFFFFF'}; border: 1px solid ${isToday ? '#BAE6FD' : 'var(--border)'}; border-radius: 10px; margin-bottom: 6px;">
+          <div>
+            <strong>📅 ${this.escHtml(dLabel)}${isToday ? ' (Today)' : ''}</strong>
+            <div style="font-size: 11px; color: var(--text-muted);">${this.escHtml(entry.siteId || '')}${entry.isOff ? '' : ` • Grace ${Number(entry.graceMinutes ?? 15)}m`}</div>
+          </div>
+          <span class="${badgeCls}">${this.escHtml(pillText)}</span>
+        </div>
+      `;
+    }).join('');
+  }
+
   async loadShiftBoard() {
-    const siteSel = document.getElementById('emp-shift-site');
-    const siteId = siteSel?.value || this.currentEmployee?.assignedSite || 'Devasya';
     const bannerEl = document.getElementById('emp-my-shift-banner');
     const listEl = document.getElementById('emp-shift-board-list');
     try {
-      const res = await fetch(`${this.apiBase}/api/shifts/roster?site=${encodeURIComponent(siteId)}&days=7`, {
+      const res = await fetch(`${this.apiBase}/api/shifts/roster?days=14`, {
         headers: this.getAuthHeaders()
       });
       if (!res.ok) return;
@@ -2390,16 +2419,100 @@ class AttendanceApp {
         if (bannerEl) {
           const my = data.myTodayShift;
           bannerEl.innerText = my.isOff
-            ? '🏖️ Today: Weekly Off (OFF)'
+            ? (my.offKind === 'approved_off' ? '✅ Today: Approved Off' : '🏖️ Today: Weekly Off (OFF)')
             : (my.isRotationalUnassigned
-              ? '🗓️ Today: Rotational — check roster below or contact Admin'
+              ? '🗓️ Today: Rotational — check your assigned dates below'
               : `⏰ Your Shift Today: ${my.shiftStart} – ${my.shiftEnd} (${my.siteId}, Grace ${my.graceMinutes}m)`);
         }
       }
-      if (listEl) listEl.innerHTML = this.renderShiftBoardHtml(data);
+      if (listEl) {
+        const personal = Array.isArray(data.schedule)
+          ? data.schedule
+          : (data.days || []).map(d => d.entries?.[0]).filter(Boolean);
+        listEl.innerHTML = this.renderPersonalShiftScheduleHtml(personal);
+      }
     } catch {
-      if (listEl) listEl.innerHTML = '<p style="color: var(--danger); font-size: 13px; text-align: center;">Failed to load shift roster.</p>';
+      if (listEl) listEl.innerHTML = '<p style="color: var(--danger); font-size: 13px; text-align: center;">Failed to load your schedule.</p>';
     }
+  }
+
+  getTodayISTStr() {
+    return new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+  }
+
+  initAdminCustomDatePicker() {
+    const dEl = document.getElementById('admin-shift-custom-date');
+    const todayStr = this.getTodayISTStr();
+    if (dEl && !dEl.value) dEl.value = todayStr;
+    if (!this.selectedAdminShiftDates.length) {
+      this.selectedAdminShiftDates = [dEl?.value || todayStr];
+    }
+    this.renderAdminCustomDateControls();
+  }
+
+  renderAdminCustomDateControls() {
+    const quickEl = document.getElementById('admin-shift-quick-dates');
+    const trayEl = document.getElementById('admin-shift-selected-dates');
+    const todayStr = this.getTodayISTStr();
+    const selSet = new Set(this.selectedAdminShiftDates);
+
+    if (quickEl) {
+      const chips = [];
+      for (let i = 0; i < 14; i++) {
+        const dt = new Date(`${todayStr}T00:00:00Z`);
+        dt.setUTCDate(dt.getUTCDate() + i);
+        const iso = dt.toISOString().slice(0, 10);
+        const lbl = dt.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', timeZone: 'UTC' });
+        chips.push(`<button type="button" class="date-chip ${selSet.has(iso) ? 'active' : ''}" onclick="app.toggleAdminCustomDate('${iso}')">${this.escHtml(lbl)}</button>`);
+      }
+      quickEl.innerHTML = chips.join('');
+    }
+
+    if (trayEl) {
+      if (!this.selectedAdminShiftDates.length) {
+        trayEl.innerHTML = '<span style="font-size: 11px; color: var(--text-muted);">Tap dates above or pick a custom date and tap ➕ Add</span>';
+      } else {
+        trayEl.innerHTML = this.selectedAdminShiftDates.map(iso => {
+          const dt = new Date(`${iso}T00:00:00Z`);
+          const shortLbl = isNaN(dt.getTime())
+            ? iso
+            : dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', timeZone: 'UTC' });
+          return `<span class="selected-date-pill" onclick="app.toggleAdminCustomDate('${iso}')">${this.escHtml(shortLbl)} ✕</span>`;
+        }).join('');
+      }
+    }
+  }
+
+  toggleAdminCustomDate(iso) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return;
+    if (this.selectedAdminShiftDates.includes(iso)) {
+      this.selectedAdminShiftDates = this.selectedAdminShiftDates.filter(d => d !== iso);
+    } else {
+      this.selectedAdminShiftDates = [...this.selectedAdminShiftDates, iso].sort();
+    }
+    this.renderAdminCustomDateControls();
+  }
+
+  onAdminCustomDatePick() {
+    const val = document.getElementById('admin-shift-custom-date')?.value || '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(val) && !this.selectedAdminShiftDates.includes(val)) {
+      this.selectedAdminShiftDates = [...this.selectedAdminShiftDates, val].sort();
+      this.renderAdminCustomDateControls();
+    }
+  }
+
+  addAdminCustomDate() {
+    const val = document.getElementById('admin-shift-custom-date')?.value || '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) return;
+    if (!this.selectedAdminShiftDates.includes(val)) {
+      this.selectedAdminShiftDates = [...this.selectedAdminShiftDates, val].sort();
+      this.renderAdminCustomDateControls();
+    }
+  }
+
+  clearAdminCustomDates() {
+    this.selectedAdminShiftDates = [];
+    this.renderAdminCustomDateControls();
   }
 
   onAdminShiftPresetChange() {
@@ -2415,7 +2528,8 @@ class AttendanceApp {
       night_12h: ['20:00', '08:00'],
       general_9h: ['09:00', '18:00']
     };
-    if (customRow) customRow.style.display = presetVal === 'off' ? 'none' : 'grid';
+    const isOff = presetVal === 'off' || presetVal === 'approved_off';
+    if (customRow) customRow.style.display = isOff ? 'none' : 'grid';
     if (map[presetVal] && startEl && endEl) {
       startEl.value = map[presetVal][0];
       endEl.value = map[presetVal][1];
@@ -2439,9 +2553,12 @@ class AttendanceApp {
 
   async submitAdminShiftSchedule() {
     const phone = document.getElementById('admin-shift-emp')?.value || '';
-    const startDate = document.getElementById('admin-shift-date')?.value || '';
+    const pickerVal = document.getElementById('admin-shift-custom-date')?.value || '';
+    let dates = [...this.selectedAdminShiftDates];
+    if (!dates.length && /^\d{4}-\d{2}-\d{2}$/.test(pickerVal)) {
+      dates = [pickerVal];
+    }
     const presetId = document.getElementById('admin-shift-preset')?.value || 'morning_8h';
-    const days = Number(document.getElementById('admin-shift-days')?.value || 1);
     const shiftStart = document.getElementById('admin-shift-start')?.value || '08:00';
     const shiftEnd = document.getElementById('admin-shift-end')?.value || '16:00';
     const graceMinutes = Number(document.getElementById('admin-shift-grace')?.value ?? 15);
@@ -2457,14 +2574,23 @@ class AttendanceApp {
       }
       return;
     }
+    if (!dates.length) {
+      if (errEl) {
+        errEl.innerText = '⚠️ Choose at least one custom date.';
+        errEl.style.display = 'block';
+      }
+      return;
+    }
 
+    const isOff = presetId === 'off' || presetId === 'approved_off';
     const payload = {
       phone,
-      startDate,
-      days,
+      dates,
       siteId: siteId === 'ALL' ? 'Devasya' : siteId,
       graceMinutes,
-      isOff: presetId === 'off'
+      isOff,
+      offKind: presetId === 'approved_off' ? 'approved_off' : 'weekly_off',
+      viewStartDate: dates[0]
     };
     if (presetId !== 'custom') {
       payload.presetId = presetId;
@@ -2882,8 +3008,40 @@ class AttendanceApp {
         document.getElementById('update-progress-wrap').style.display = 'none';
         document.getElementById('update-error-box').style.display = 'none';
         document.getElementById('modal-update').style.display = 'flex';
+        return;
       }
     } catch {}
+    await this.checkOtaWebUpdate();
+  }
+
+  async checkOtaWebUpdate() {
+    if (this._otaChecking) return;
+    const updater = window.Capacitor?.Plugins?.InAppUpdater;
+    if (!updater || typeof updater.installWebBundle !== 'function') return;
+
+    this._otaChecking = true;
+    try {
+      const res = await fetch(`${this.apiBase}/ota/www-manifest.json`, {
+        headers: { 'ngrok-skip-browser-warning': 'true' }
+      });
+      if (!res.ok) return;
+      const manifest = await res.json();
+      if (!manifest || !manifest.webVersion || manifest.webVersion === APP_WEB_VERSION) return;
+      if (Number(manifest.minNativeVersionCode || 0) > NATIVE_VERSION_CODE) return;
+      if (localStorage.getItem('app_failed_ota_version') === manifest.webVersion) return;
+
+      const bundleUrl = manifest.bundleUrl || `${this.apiBase}/ota/www-bundle.zip`;
+      this.logDiag('info', 'OTA_WEB', `Applying web update ${APP_WEB_VERSION} -> ${manifest.webVersion}`);
+      await updater.installWebBundle({
+        url: bundleUrl,
+        version: manifest.webVersion,
+        sha256: manifest.sha256 || ''
+      });
+    } catch (err) {
+      this.logDiag('warn', 'OTA_WEB', err?.message || 'OTA check skipped');
+    } finally {
+      this._otaChecking = false;
+    }
   }
 
   closeUpdateModal() {

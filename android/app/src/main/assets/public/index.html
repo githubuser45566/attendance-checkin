@@ -193,40 +193,35 @@
             </select>
           </div>
 
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
-            <div>
-              <label style="display: block; font-size: 11px; font-weight: 700; margin-bottom: 3px;">Staff Member:</label>
-              <select id="admin-shift-emp" class="form-input" style="height: 40px; font-size: 13px;"></select>
-            </div>
-            <div>
-              <label style="display: block; font-size: 11px; font-weight: 700; margin-bottom: 3px;">Start Date:</label>
-              <input type="date" id="admin-shift-date" class="form-input" style="height: 40px; padding: 8px; font-size: 13px;">
-            </div>
+          <div>
+            <label style="display: block; font-size: 11px; font-weight: 700; margin-bottom: 3px;">Staff Member:</label>
+            <select id="admin-shift-emp" class="form-input" style="height: 40px; font-size: 13px;"></select>
           </div>
 
-          <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 8px;">
-            <div>
-              <label style="display: block; font-size: 11px; font-weight: 700; margin-bottom: 3px;">Shift Preset:</label>
-              <select id="admin-shift-preset" class="form-input" onchange="app.onAdminShiftPresetChange()" style="height: 40px; font-size: 13px;">
-                <option value="morning_8h">Morning (08:00–16:00)</option>
-                <option value="evening_8h">Evening (16:00–00:00)</option>
-                <option value="night_8h">Night (00:00–08:00)</option>
-                <option value="day_12h">Day 12h (08:00–20:00)</option>
-                <option value="night_12h">Night 12h (20:00–08:00)</option>
-                <option value="general_9h">General (09:00–18:00)</option>
-                <option value="off">Weekly Off (OFF)</option>
-                <option value="custom">Custom Time Window</option>
-              </select>
+          <div>
+            <label style="display: block; font-size: 11px; font-weight: 700; margin-bottom: 4px;">Custom Date(s):</label>
+            <div style="display: flex; gap: 6px; align-items: center; margin-bottom: 6px;">
+              <input type="date" id="admin-shift-custom-date" class="form-input" onchange="app.onAdminCustomDatePick()" style="flex: 1; height: 38px; padding: 7px 10px; font-size: 13px;">
+              <button type="button" class="btn-admin-action" onclick="app.addAdminCustomDate()" style="height: 38px; padding: 0 12px;">➕ Add</button>
+              <button type="button" class="btn-admin-action danger" onclick="app.clearAdminCustomDates()" style="height: 38px; padding: 0 10px;">Clear</button>
             </div>
-            <div>
-              <label style="display: block; font-size: 11px; font-weight: 700; margin-bottom: 3px;">Apply Days:</label>
-              <select id="admin-shift-days" class="form-input" style="height: 40px; font-size: 13px;">
-                <option value="1">1 Day</option>
-                <option value="3">3 Days</option>
-                <option value="7">7 Days (Week)</option>
-                <option value="14">14 Days</option>
-              </select>
-            </div>
+            <div id="admin-shift-quick-dates" class="date-chip-grid" style="margin-bottom: 6px;"></div>
+            <div id="admin-shift-selected-dates" class="selected-dates-tray"></div>
+          </div>
+
+          <div>
+            <label style="display: block; font-size: 11px; font-weight: 700; margin-bottom: 3px;">Shift / Approved Off Preset:</label>
+            <select id="admin-shift-preset" class="form-input" onchange="app.onAdminShiftPresetChange()" style="height: 40px; font-size: 13px;">
+              <option value="morning_8h">Morning (08:00–16:00)</option>
+              <option value="evening_8h">Evening (16:00–00:00)</option>
+              <option value="night_8h">Night (00:00–08:00)</option>
+              <option value="day_12h">Day 12h (08:00–20:00)</option>
+              <option value="night_12h">Night 12h (20:00–08:00)</option>
+              <option value="general_9h">General (09:00–18:00)</option>
+              <option value="approved_off">✅ Approved Off (Leave)</option>
+              <option value="off">🏖️ Weekly Off (OFF)</option>
+              <option value="custom">Custom Time Window</option>
+            </select>
           </div>
 
           <div id="admin-shift-custom-row" style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px;">
@@ -337,7 +332,7 @@
 
       <footer class="app-footer">
         <span>Admin Authority Mode</span>
-        <span>v1.0.6 (Admin Console)</span>
+        <span>v1.0.7 (Admin Console)</span>
       </footer>
     </div>
 
@@ -460,24 +455,18 @@
         </div>
       </div>
 
-      <!-- Employee Tab 1B: Staff Shift Schedule Board -->
+      <!-- Employee Tab 1B: Personal Shifts & Approved Off -->
       <div id="emp-tab-shifts" style="display: none; flex-direction: column; gap: 12px;">
         <div class="card" style="padding: 14px;">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px;">
-            <strong style="font-size: 14px;">🗓️ Team Shift Roster</strong>
-            <div style="display: flex; gap: 6px; align-items: center;">
-              <select id="emp-shift-site" class="form-input" onchange="app.loadShiftBoard()" style="width: auto; padding: 5px 8px; font-size: 12px; height: 32px;">
-                <option value="Devasya">Devasya</option>
-                <option value="SW_Office">SW Office</option>
-              </select>
-              <button type="button" class="btn-admin-action" onclick="app.loadShiftBoard()">🔄</button>
-            </div>
+            <strong style="font-size: 14px;">🗓️ My Shifts &amp; Approved Off</strong>
+            <button type="button" class="btn-admin-action" onclick="app.loadShiftBoard()">🔄 Refresh</button>
           </div>
           <div id="emp-my-shift-banner" style="background: #EFF6FF; border: 1px solid #BFDBFE; color: #1E3A8A; border-radius: 10px; padding: 10px 12px; font-size: 12px; font-weight: 700; margin-bottom: 10px;">
             Loading today's shift...
           </div>
           <div id="emp-shift-board-list">
-            <p style="text-align: center; color: var(--text-muted); font-size: 13px; padding: 12px 0;">Loading roster...</p>
+            <p style="text-align: center; color: var(--text-muted); font-size: 13px; padding: 12px 0;">Loading your schedule...</p>
           </div>
         </div>
       </div>
@@ -501,7 +490,7 @@
 
       <footer class="app-footer">
         <span id="dash-device-id">Device: DEV_INIT</span>
-        <span id="dash-app-version" onclick="app.onSecretHeaderTap()" style="cursor: pointer;">v1.0.6</span>
+        <span id="dash-app-version" onclick="app.onSecretHeaderTap()" style="cursor: pointer;">v1.0.7</span>
       </footer>
     </div>
 
@@ -580,7 +569,7 @@
           </div>
           <div class="settings-item">
             <span class="label">App Version:</span>
-            <span id="settings-version">v1.0.6 (Breaks, Roster &amp; Photos)</span>
+            <span id="settings-version">v1.0.7 (OTA + Personal Shifts)</span>
           </div>
         </div>
 

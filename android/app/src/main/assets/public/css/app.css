@@ -1263,9 +1263,64 @@ input, textarea, select {
   color: #64748B;
 }
 
+.shift-pill.approved-off {
+  background: #CCFBF1;
+  color: #0F766E;
+  border: 1px solid #99F6E4;
+}
+
 .shift-pill.unassigned {
   background: #FEF3C7;
   color: #92400E;
+}
+
+/* Admin Custom Multi-Date Selector */
+.date-chip-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.date-chip {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 5px 9px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: #F8FAFC;
+  color: #334155;
+  cursor: pointer;
+}
+
+.date-chip.active {
+  background: #2563EB;
+  color: #FFFFFF;
+  border-color: #1D4ED8;
+}
+
+.selected-dates-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 7px;
+  background: #F8FAFC;
+  border: 1px dashed #CBD5E1;
+  border-radius: 9px;
+  min-height: 36px;
+  align-items: center;
+}
+
+.selected-date-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #DBEAFE;
+  color: #1E40AF;
+  cursor: pointer;
 }
 
 .timing-chip-ok {

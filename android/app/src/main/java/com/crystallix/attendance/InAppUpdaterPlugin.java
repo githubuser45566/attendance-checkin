@@ -1,7 +1,9 @@
 package com.crystallix.attendance;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
@@ -18,9 +20,49 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.security.MessageDigest;
+import java.util.Locale;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 @CapacitorPlugin(name = "InAppUpdater")
 public class InAppUpdaterPlugin extends Plugin {
+
+    private static final String WEBVIEW_PREFS_NAME = "CapWebViewSettings";
+    private static final String CAP_SERVER_PATH = "serverBasePath";
+
+    private HttpURLConnection openConnectionFollowingRedirects(String downloadUrl) throws Exception {
+        String currentUrl = downloadUrl.trim();
+        for (int redirects = 0; redirects < 5; redirects++) {
+            URL url = new URL(currentUrl);
+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(60000);
+            conn.setInstanceFollowRedirects(false);
+            conn.setRequestProperty("ngrok-skip-browser-warning", "true");
+            conn.setRequestProperty("User-Agent", "SmartAttendance-Updater/1.1");
+            int code = conn.getResponseCode();
+            if (code == HttpURLConnection.HTTP_MOVED_TEMP
+                || code == HttpURLConnection.HTTP_MOVED_PERM
+                || code == HttpURLConnection.HTTP_SEE_OTHER
+                || code == 307
+                || code == 308) {
+                String loc = conn.getHeaderField("Location");
+                conn.disconnect();
+                if (loc == null || loc.isEmpty()) {
+                    throw new RuntimeException("Redirect without Location header");
+                }
+                currentUrl = new URL(url, loc).toString();
+                continue;
+            }
+            if (code < 200 || code >= 300) {
+                conn.disconnect();
+                throw new RuntimeException("Server returned HTTP " + code);
+            }
+            return conn;
+        }
+        throw new RuntimeException("Too many redirects");
+    }
 
     @PluginMethod
     public void downloadAndInstall(PluginCall call) {
@@ -50,39 +92,7 @@ public class InAppUpdaterPlugin extends Plugin {
         new Thread(() -> {
             HttpURLConnection conn = null;
             try {
-                String currentUrl = downloadUrl.trim();
-                int redirects = 0;
-                while (redirects < 5) {
-                    URL url = new URL(currentUrl);
-                    conn = (HttpURLConnection) url.openConnection();
-                    conn.setConnectTimeout(15000);
-                    conn.setReadTimeout(60000);
-                    conn.setInstanceFollowRedirects(false);
-                    conn.setRequestProperty("ngrok-skip-browser-warning", "true");
-                    conn.setRequestProperty("User-Agent", "SmartAttendance-Updater/1.0");
-                    int code = conn.getResponseCode();
-                    if (code == HttpURLConnection.HTTP_MOVED_TEMP
-                        || code == HttpURLConnection.HTTP_MOVED_PERM
-                        || code == HttpURLConnection.HTTP_SEE_OTHER
-                        || code == 307
-                        || code == 308) {
-                        String loc = conn.getHeaderField("Location");
-                        conn.disconnect();
-                        if (loc == null || loc.isEmpty()) {
-                            throw new RuntimeException("Redirect without Location header");
-                        }
-                        currentUrl = new URL(url, loc).toString();
-                        redirects++;
-                        continue;
-                    }
-                    break;
-                }
-
-                int status = conn.getResponseCode();
-                if (status < 200 || status >= 300) {
-                    throw new RuntimeException("Server returned HTTP " + status);
-                }
-
+                conn = openConnectionFollowingRedirects(downloadUrl);
                 long totalBytes = conn.getContentLengthLong();
                 File updatesDir = new File(context.getCacheDir(), "updates");
                 if (!updatesDir.exists()) {
@@ -161,6 +171,139 @@ public class InAppUpdaterPlugin extends Plugin {
                 }
             }
         }).start();
+    }
+
+    @PluginMethod
+    public void installWebBundle(PluginCall call) {
+        final String bundleUrl = call.getString("url");
+        final String rawVersion = call.getString("version", "");
+        final String expectedSha = call.getString("sha256", "").trim().toLowerCase(Locale.ROOT);
+        if (bundleUrl == null || bundleUrl.trim().isEmpty() || rawVersion == null || rawVersion.trim().isEmpty()) {
+            call.reject("Missing bundle URL or version.");
+            return;
+        }
+
+        final String safeVersion = rawVersion.trim().replaceAll("[^A-Za-z0-9._-]", "_");
+        final Context context = getContext();
+
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            File tmpZip = null;
+            File stagingDir = null;
+            try {
+                conn = openConnectionFollowingRedirects(bundleUrl);
+                File updatesDir = new File(context.getCacheDir(), "updates");
+                if (!updatesDir.exists()) updatesDir.mkdirs();
+                tmpZip = new File(updatesDir, "ota-www.zip.part");
+
+                MessageDigest digest = MessageDigest.getInstance("SHA-256");
+                try (InputStream in = new BufferedInputStream(conn.getInputStream());
+                     FileOutputStream out = new FileOutputStream(tmpZip)) {
+                    byte[] buffer = new byte[16384];
+                    int read;
+                    while ((read = in.read(buffer)) != -1) {
+                        out.write(buffer, 0, read);
+                        digest.update(buffer, 0, read);
+                    }
+                    out.getFD().sync();
+                }
+
+                byte[] hashBytes = digest.digest();
+                StringBuilder hex = new StringBuilder();
+                for (byte b : hashBytes) hex.append(String.format("%02x", b));
+                String actualSha = hex.toString();
+
+                if (!expectedSha.isEmpty() && !expectedSha.equals(actualSha)) {
+                    throw new RuntimeException("OTA bundle SHA-256 mismatch");
+                }
+
+                File otaRoot = new File(context.getFilesDir(), "ota-www");
+                if (!otaRoot.exists()) otaRoot.mkdirs();
+                stagingDir = new File(otaRoot, safeVersion + ".staging");
+                deleteRecursive(stagingDir);
+                if (!stagingDir.mkdirs()) {
+                    throw new RuntimeException("Failed to create OTA staging dir");
+                }
+                final String stagingCanonical = stagingDir.getCanonicalPath() + File.separator;
+
+                try (ZipInputStream zis = new ZipInputStream(new BufferedInputStream(new FileInputStream(tmpZip)))) {
+                    ZipEntry entry;
+                    byte[] buf = new byte[16384];
+                    while ((entry = zis.getNextEntry()) != null) {
+                        String entryName = entry.getName();
+                        if (entryName == null || entryName.isEmpty()) continue;
+                        File outFile = new File(stagingDir, entryName);
+                        String outCanonical = outFile.getCanonicalPath();
+                        if (!outCanonical.startsWith(stagingCanonical) && !outCanonical.equals(stagingDir.getCanonicalPath())) {
+                            throw new RuntimeException("Unsafe zip entry: " + entryName);
+                        }
+                        if (entry.isDirectory()) {
+                            outFile.mkdirs();
+                        } else {
+                            File parent = outFile.getParentFile();
+                            if (parent != null && !parent.exists()) parent.mkdirs();
+                            try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                                int n;
+                                while ((n = zis.read(buf)) != -1) fos.write(buf, 0, n);
+                            }
+                        }
+                        zis.closeEntry();
+                    }
+                }
+
+                File indexFile = new File(stagingDir, "index.html");
+                if (!indexFile.exists() || indexFile.length() < 200) {
+                    throw new RuntimeException("OTA bundle missing valid index.html");
+                }
+
+                File targetDir = new File(otaRoot, safeVersion);
+                deleteRecursive(targetDir);
+                if (!stagingDir.renameTo(targetDir)) {
+                    throw new RuntimeException("Failed to activate OTA bundle directory");
+                }
+
+                // Prune older OTA bundle folders to save phone storage
+                File[] children = otaRoot.listFiles();
+                if (children != null) {
+                    for (File child : children) {
+                        if (!child.getName().equals(safeVersion)) {
+                            deleteRecursive(child);
+                        }
+                    }
+                }
+
+                final String finalPath = targetDir.getAbsolutePath();
+                SharedPreferences prefs = context.getSharedPreferences(WEBVIEW_PREFS_NAME, Activity.MODE_PRIVATE);
+                prefs.edit().putString(CAP_SERVER_PATH, finalPath).apply();
+
+                getActivity().runOnUiThread(() -> {
+                    getBridge().setServerBasePath(finalPath);
+                    JSObject res = new JSObject();
+                    res.put("installed", true);
+                    res.put("version", safeVersion);
+                    res.put("sha256", actualSha);
+                    res.put("path", finalPath);
+                    call.resolve(res);
+                });
+            } catch (Exception e) {
+                deleteRecursive(stagingDir);
+                call.reject("OTA web update failed: " + e.getMessage(), e);
+            } finally {
+                if (tmpZip != null && tmpZip.exists()) tmpZip.delete();
+                if (conn != null) conn.disconnect();
+            }
+        }).start();
+    }
+
+    private void deleteRecursive(File file) {
+        if (file == null || !file.exists()) return;
+        if (file.isDirectory()) {
+            File[] files = file.listFiles();
+            if (files != null) {
+                for (File child : files) deleteRecursive(child);
+            }
+        }
+        file.delete();
     }
 
     private void emitProgress(int percent, long receivedBytes, long totalBytes) {
