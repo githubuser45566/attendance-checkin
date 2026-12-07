@@ -1,8 +1,8 @@
-// Smart Attendance Native App Controller v1.0.8 (OTA 1.0.8.1 — Admin 2FA & Session Hardening)
+// Smart Attendance Native App Controller v1.0.9 (Admin 2FA & Session Hardening)
 
-const APP_VERSION = '1.0.8';
-const APP_WEB_VERSION = '1.0.8.1';
-const NATIVE_VERSION_CODE = 9;
+const APP_VERSION = '1.0.9';
+const APP_WEB_VERSION = '1.0.9.0';
+const NATIVE_VERSION_CODE = 10;
 const PRIMARY_API = 'https://attendance.stitchwaste.in';
 const FALLBACK_API = 'https://upbeat-greedily-rewire.ngrok-free.dev';
 const LOCAL_API = 'http://192.168.1.41:5055';

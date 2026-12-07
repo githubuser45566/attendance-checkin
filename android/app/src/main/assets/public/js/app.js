@@ -1,8 +1,8 @@
-// Smart Attendance Native App Controller v1.0.8 (Cloudflare Custom Domain + Dual-Fallback OTA)
+// Smart Attendance Native App Controller v1.0.9 (Admin 2FA & Session Hardening)
 
-const APP_VERSION = '1.0.8';
-const APP_WEB_VERSION = '1.0.8.0';
-const NATIVE_VERSION_CODE = 9;
+const APP_VERSION = '1.0.9';
+const APP_WEB_VERSION = '1.0.9.0';
+const NATIVE_VERSION_CODE = 10;
 const PRIMARY_API = 'https://attendance.stitchwaste.in';
 const FALLBACK_API = 'https://upbeat-greedily-rewire.ngrok-free.dev';
 const LOCAL_API = 'http://192.168.1.41:5055';
@@ -654,7 +654,7 @@ class AttendanceApp {
 
     errBox.style.display = 'none';
     if (!otp || otp.length < 4) {
-      errBox.innerText = '⚠️ Please enter the verification code sent to your WhatsApp (or Admin PIN).';
+      errBox.innerText = '⚠️ Please enter the 6-digit verification code sent to your WhatsApp.';
       errBox.style.display = 'block';
       return;
     }
@@ -717,6 +717,12 @@ class AttendanceApp {
     if (this.activeShift) {
       if (!confirm('You have an active shift running! Are you sure you want to log out?')) return;
       this.stopDutyTimer();
+    }
+    if (this.sessionToken) {
+      fetch(`${this.apiBase}/api/auth/logout`, {
+        method: 'POST',
+        headers: this.getAuthHeaders()
+      }).catch(() => {});
     }
     localStorage.removeItem('app_auth_session');
     this.sessionToken = null;
@@ -2034,7 +2040,7 @@ class AttendanceApp {
         name: this.currentEmployee.name || ''
       });
       const res = await fetch(`${this.apiBase}/api/attendance/status?${params.toString()}`, {
-        headers: { 'ngrok-skip-browser-warning': 'true' }
+        headers: this.getAuthHeaders()
       });
       if (!res.ok) return;
       const data = await res.json();
@@ -2943,22 +2949,43 @@ class AttendanceApp {
 
   async promptAdminAccess() {
     this.closeSettings();
-    const pin = prompt('🔒 Admin Access Required\nEnter Admin PIN (एडमिन पिन दर्ज करें):');
+    let phone = (this.currentEmployee?.phone || '').replace(/\D/g, '').slice(-10);
+    if (!ADMIN_PHONES.includes(phone)) {
+      const enteredPhone = prompt('🛡️ Admin Access (Step 1/2)\nEnter 10-digit Admin mobile number:');
+      if (!enteredPhone) return;
+      phone = enteredPhone.replace(/\D/g, '').slice(-10);
+    }
+    const pin = prompt('🔒 Admin Access (Step 1/2)\nEnter Admin PIN:');
     if (!pin) return;
 
     try {
-      const res = await fetch(`${this.apiBase}/api/admin/verify-pin`, {
+      const step1Res = await fetch(`${this.apiBase}/api/admin/send-2fa-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
+        body: JSON.stringify({ phone, pin: pin.trim() })
+      });
+      const step1Data = await step1Res.json();
+      if (!step1Res.ok || !step1Data.success) {
+        alert(`❌ ${step1Data.error || 'Admin PIN or number rejected.'}`);
+        return;
+      }
+
+      const otp = prompt('📲 Admin 2FA Code (Step 2/2)\nEnter the 6-digit verification code sent to your WhatsApp:');
+      if (!otp) return;
+
+      const res = await fetch(`${this.apiBase}/api/admin/verify-2fa`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
         body: JSON.stringify({
+          phone,
           pin: pin.trim(),
-          phone: this.currentEmployee?.phone || '',
+          otp: otp.trim(),
           deviceId: this.deviceId
         })
       });
       const data = await res.json();
       if (!res.ok || !data.success || !data.token) {
-        alert(`❌ ${data.error || 'Incorrect Admin PIN.'}`);
+        alert(`❌ ${data.error || '2FA verification failed.'}`);
         return;
       }
 
@@ -2974,7 +3001,7 @@ class AttendanceApp {
       localStorage.setItem('app_auth_session', JSON.stringify(this.currentEmployee));
       this.showAdminDashboard();
     } catch {
-      alert('⚠️ Could not reach server to verify Admin PIN.');
+      alert('⚠️ Could not reach server for Admin 2FA verification.');
     }
   }
 
