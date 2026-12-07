@@ -1,8 +1,8 @@
-// Smart Attendance Native App Controller v1.0.7 (Cloudflare Custom Domain + Dual-Fallback OTA)
+// Smart Attendance Native App Controller v1.0.8 (Cloudflare Custom Domain + Dual-Fallback OTA)
 
-const APP_VERSION = '1.0.7';
-const APP_WEB_VERSION = '1.0.7.2';
-const NATIVE_VERSION_CODE = 8;
+const APP_VERSION = '1.0.8';
+const APP_WEB_VERSION = '1.0.8.0';
+const NATIVE_VERSION_CODE = 9;
 const PRIMARY_API = 'https://attendance.stitchwaste.in';
 const FALLBACK_API = 'https://upbeat-greedily-rewire.ngrok-free.dev';
 const LOCAL_API = 'http://192.168.1.41:5055';

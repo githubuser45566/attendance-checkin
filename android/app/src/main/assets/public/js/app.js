@@ -1,9 +1,10 @@
-// Smart Attendance Native App Controller v1.0.7 (Personal Shifts, Custom Dates & Offline-First OTA Web Updates)
+// Smart Attendance Native App Controller v1.0.8 (Cloudflare Custom Domain + Dual-Fallback OTA)
 
-const APP_VERSION = '1.0.7';
-const APP_WEB_VERSION = '1.0.7.1';
-const NATIVE_VERSION_CODE = 8;
-const PRIMARY_API = 'https://upbeat-greedily-rewire.ngrok-free.dev';
+const APP_VERSION = '1.0.8';
+const APP_WEB_VERSION = '1.0.8.0';
+const NATIVE_VERSION_CODE = 9;
+const PRIMARY_API = 'https://attendance.stitchwaste.in';
+const FALLBACK_API = 'https://upbeat-greedily-rewire.ngrok-free.dev';
 const LOCAL_API = 'http://192.168.1.41:5055';
 const ADMIN_PHONES = ['9334057028', '9958360040'];
 
@@ -254,7 +255,8 @@ class AttendanceApp {
   // --- API SERVER RESOLUTION ---
   async resolveApiServer() {
     for (const [label, baseUrl, timeoutMs] of [
-      ['Ngrok Static API', PRIMARY_API, 2500],
+      ['Cloudflare Edge API', PRIMARY_API, 2500],
+      ['Ngrok Fallback API', FALLBACK_API, 2500],
       ['Office LAN API', LOCAL_API, 1500]
     ]) {
       try {
@@ -3027,7 +3029,8 @@ class AttendanceApp {
       });
       if (!res.ok) return;
       const manifest = await res.json();
-      if (!manifest || !manifest.webVersion || manifest.webVersion === APP_WEB_VERSION) return;
+      if (!manifest || !manifest.webVersion) return;
+      if (!this.isNewerVersion(manifest.webVersion, APP_WEB_VERSION)) return;
       if (Number(manifest.minNativeVersionCode || 0) > NATIVE_VERSION_CODE) return;
       if (localStorage.getItem('app_failed_ota_version') === manifest.webVersion) return;
 
@@ -3043,6 +3046,20 @@ class AttendanceApp {
     } finally {
       this._otaChecking = false;
     }
+  }
+
+  isNewerVersion(remoteVer, localVer) {
+    const parse = (v) => String(v || '').split('.').map((n) => parseInt(n, 10) || 0);
+    const a = parse(remoteVer);
+    const b = parse(localVer);
+    const len = Math.max(a.length, b.length);
+    for (let i = 0; i < len; i++) {
+      const av = a[i] || 0;
+      const bv = b[i] || 0;
+      if (av > bv) return true;
+      if (av < bv) return false;
+    }
+    return false;
   }
 
   closeUpdateModal() {
