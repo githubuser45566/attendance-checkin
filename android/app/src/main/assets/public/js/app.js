@@ -1,7 +1,7 @@
 // Smart Attendance Native App Controller v1.1.1 (Release Mode + Option A Duty Status + UI Cleanup)
 
 const APP_VERSION = '1.1.1';
-const APP_WEB_VERSION = '1.1.1.0';
+const APP_WEB_VERSION = '1.1.1.1';
 const NATIVE_VERSION_CODE = 12;
 const PRIMARY_API = 'https://attendance.stitchwaste.in';
 const FALLBACK_API = 'https://upbeat-greedily-rewire.ngrok-free.dev';
@@ -2477,7 +2477,18 @@ class AttendanceApp {
         alert('Resume Duty requires being inside your authorized workplace geofence! Refresh GPS once inside the site.');
         return;
       }
-      this.executeBreak('END_BREAK', this.activeBreak.type || 'lunch', '');
+      const breakLabel = this.activeBreak.typeLabel || 'Break';
+      const siteLabel = this.activeSite?.shortName || this.activeSite?.name || 'Workplace';
+      this.openConfirmModal({
+        icon: '🔄',
+        iconBg: 'rgba(37, 99, 235, 0.12)',
+        iconColor: '#1D4ED8',
+        title: 'Confirm Resume Duty (ड्यूटी फिर शुरू करें)',
+        message: `End ${breakLabel} and resume duty at ${siteLabel}?`,
+        confirmText: '🔄 Confirm Resume',
+        confirmBg: '#2563EB',
+        onConfirm: () => this.executeBreak('END_BREAK', this.activeBreak.type || 'lunch', '')
+      });
       return;
     }
     this.openBreakModal();
@@ -2504,10 +2515,22 @@ class AttendanceApp {
     document.getElementById('break-opt-timeout')?.classList.toggle('active', this.selectedBreakType === 'timeout');
   }
 
-  async confirmStartBreak() {
+  confirmStartBreak() {
     const note = (document.getElementById('break-note-input')?.value || '').trim();
-    const ok = await this.executeBreak('START_BREAK', this.selectedBreakType, note);
-    if (ok) this.closeBreakModal();
+    const breakLabel = this.selectedBreakType === 'timeout' ? 'Timeout' : 'Lunch Break';
+    this.openConfirmModal({
+      icon: '☕',
+      iconBg: 'rgba(217, 119, 6, 0.14)',
+      iconColor: '#D97706',
+      title: `Confirm ${breakLabel}`,
+      message: `Start ${breakLabel}${note ? ` (${note})` : ''} now?`,
+      confirmText: `☕ Confirm ${breakLabel}`,
+      confirmBg: '#D97706',
+      onConfirm: async () => {
+        const ok = await this.executeBreak('START_BREAK', this.selectedBreakType, note);
+        if (ok) this.closeBreakModal();
+      }
+    });
   }
 
   async executeBreak(action, breakType = 'lunch', note = '') {
@@ -2929,7 +2952,18 @@ class AttendanceApp {
       return;
     }
     if (action === 'LOGIN') {
-      this.executePunch('LOGIN');
+      const siteLabel = this.activeSite?.shortName || this.activeSite?.name || 'Workplace';
+      const nowStr = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+      this.openConfirmModal({
+        icon: '🟢',
+        iconBg: 'rgba(5, 150, 105, 0.12)',
+        iconColor: '#059669',
+        title: 'Confirm Punch In (ड्यूटी शुरू करें)',
+        message: `Punch In at ${siteLabel} (${nowStr})?`,
+        confirmText: '✅ Confirm Punch In',
+        confirmBg: '#059669',
+        onConfirm: () => this.executePunch('LOGIN')
+      });
       return;
     }
     if (action === 'LOGOUT') {
@@ -2999,6 +3033,39 @@ class AttendanceApp {
 
   closeModal() {
     document.getElementById('modal-warning').style.display = 'none';
+  }
+
+  openConfirmModal({ icon = '📍', iconBg = 'rgba(37, 99, 235, 0.12)', iconColor = '#1D4ED8', title = 'Confirm Action', message = '', confirmText = 'Confirm', confirmBg = '#059669', onConfirm = null } = {}) {
+    const modal = document.getElementById('modal-action-confirm');
+    const iconEl = document.getElementById('confirm-modal-icon');
+    const titleEl = document.getElementById('confirm-modal-title');
+    const msgEl = document.getElementById('confirm-modal-message');
+    const okBtn = document.getElementById('confirm-modal-ok');
+    if (!modal || !okBtn) {
+      if (confirm(`${title}\n\n${message}`) && typeof onConfirm === 'function') onConfirm();
+      return;
+    }
+    if (iconEl) {
+      iconEl.innerText = icon;
+      iconEl.style.background = iconBg;
+      iconEl.style.color = iconColor;
+    }
+    if (titleEl) titleEl.innerText = title;
+    if (msgEl) msgEl.innerText = message;
+    okBtn.innerText = confirmText;
+    okBtn.style.background = confirmBg;
+    okBtn.disabled = false;
+    okBtn.onclick = async () => {
+      okBtn.disabled = true;
+      this.closeConfirmModal();
+      if (typeof onConfirm === 'function') await onConfirm();
+    };
+    modal.style.display = 'flex';
+  }
+
+  closeConfirmModal() {
+    const modal = document.getElementById('modal-action-confirm');
+    if (modal) modal.style.display = 'none';
   }
 
   updateSyncBanner() {
