@@ -1,11 +1,11 @@
 // Smart Attendance Native App Controller v1.1.1 (Release Mode + Option A Duty Status + UI Cleanup)
 
 const APP_VERSION = '1.1.1';
-const APP_WEB_VERSION = '1.1.1.1';
+const APP_WEB_VERSION = '1.1.1.2';
 const NATIVE_VERSION_CODE = 12;
 const PRIMARY_API = 'https://attendance.stitchwaste.in';
 const FALLBACK_API = 'https://upbeat-greedily-rewire.ngrok-free.dev';
-const LOCAL_API = 'http://192.168.1.41:5055';
+const LOCAL_API = 'http://192.168.1.45:5055';
 const ADMIN_PHONES = ['9334057028', '9958360040'];
 
 // Default Workplace Sites Registry (dynamically synced from GET /api/config/sites)
