@@ -37,5 +37,7 @@ public class MainActivity extends BridgeActivity {
         adminChannel.setDescription("Website quote enquiries and off-site employee verification alerts");
         adminChannel.enableVibration(true);
         nm.createNotificationChannel(adminChannel);
+
+        DutyForegroundService.ensureDutyChannel(this);
     }
 }

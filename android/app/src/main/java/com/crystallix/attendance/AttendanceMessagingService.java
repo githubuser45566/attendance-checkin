@@ -32,14 +32,13 @@ public class AttendanceMessagingService extends MessagingService {
     public void onMessageReceived(@NonNull RemoteMessage remoteMessage) {
         Map<String, String> data = remoteMessage.getData();
         if (data != null && "SITE_CHECK".equals(data.get("type"))) {
-            handleSilentSiteCheck();
+            captureAndSendSitePing(getApplicationContext(), "admin_ping");
             return;
         }
         super.onMessageReceived(remoteMessage);
     }
 
-    private void handleSilentSiteCheck() {
-        Context ctx = getApplicationContext();
+    public static void captureAndSendSitePing(Context ctx, String trigger) {
         SharedPreferences prefs = ctx.getSharedPreferences(
             AttendanceSiteCheckPlugin.PREFS_NAME,
             Context.MODE_PRIVATE
@@ -59,7 +58,7 @@ public class AttendanceMessagingService extends MessagingService {
         );
 
         if (isAdmin || !onDuty || token == null || token.trim().isEmpty()) {
-            Log.d(TAG, "Ignoring SITE_CHECK: policy or duty guard active.");
+            Log.d(TAG, "Ignoring " + trigger + ": policy or duty guard active.");
             return;
         }
 
@@ -68,16 +67,8 @@ public class AttendanceMessagingService extends MessagingService {
         boolean hasCoarse = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION)
             == PackageManager.PERMISSION_GRANTED;
         if (!hasFine && !hasCoarse) {
-            Log.w(TAG, "Ignoring SITE_CHECK: foreground location permission missing.");
+            Log.w(TAG, "Ignoring " + trigger + ": foreground location permission missing.");
             return;
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            boolean hasBg = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-                == PackageManager.PERMISSION_GRANTED;
-            if (!hasBg) {
-                Log.w(TAG, "Ignoring SITE_CHECK: background location permission missing (Option B).");
-                return;
-            }
         }
 
         try {
@@ -102,34 +93,37 @@ public class AttendanceMessagingService extends MessagingService {
             }
 
             if (loc == null) {
-                Log.w(TAG, "No GPS fix available during SITE_CHECK.");
+                Log.w(TAG, "No GPS fix available during " + trigger + ".");
                 return;
             }
 
-            boolean isMock = false;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                isMock = loc.isMock();
-            } else {
-                isMock = loc.isFromMockProvider();
-            }
+            boolean isMock = checkMockLocation(loc);
 
             JSONObject payload = new JSONObject();
             payload.put("lat", loc.getLatitude());
             payload.put("lng", loc.getLongitude());
             payload.put("accuracyMeters", loc.hasAccuracy() ? Math.round(loc.getAccuracy()) : JSONObject.NULL);
             payload.put("isMock", isMock);
-            payload.put("trigger", "admin_ping");
+            payload.put("trigger", trigger);
 
             boolean posted = postSitePing(apiBase, token, payload.toString());
             if (!posted && fallbackApi != null && !fallbackApi.isEmpty() && !fallbackApi.equals(apiBase)) {
                 postSitePing(fallbackApi, token, payload.toString());
             }
         } catch (Exception err) {
-            Log.e(TAG, "Failed handling SITE_CHECK: " + err.getMessage());
+            Log.e(TAG, "Failed handling " + trigger + ": " + err.getMessage());
         }
     }
 
-    private boolean postSitePing(String baseUrl, String token, String jsonBody) {
+    @SuppressWarnings("deprecation")
+    private static boolean checkMockLocation(Location loc) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            return loc.isMock();
+        }
+        return loc.isFromMockProvider();
+    }
+
+    private static boolean postSitePing(String baseUrl, String token, String jsonBody) {
         if (baseUrl == null || baseUrl.trim().isEmpty()) return false;
         HttpURLConnection conn = null;
         try {

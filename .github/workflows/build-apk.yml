@@ -80,7 +80,7 @@ jobs:
         run: |
           set -o pipefail
           cd android
-          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/gradle_build.log
+          ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee /tmp/gradle_build.log
 
       - name: Capture and Push Build Log on Failure
         if: failure()
@@ -105,7 +105,7 @@ jobs:
 
       - name: Verify Persistent APK Signature
         run: |
-          APK_FILE=$(find android/app/build/outputs/apk/ -name "*.apk" | head -n 1)
+          APK_FILE=$(find android/app/build/outputs/apk/release/ -name "*.apk" | head -n 1)
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
           echo "Using apksigner: $APKSIGNER"
           SIG_OUT=$("$APKSIGNER" verify --print-certs "$APK_FILE")
@@ -121,7 +121,7 @@ jobs:
           VERSION=$(node -p "require('./package.json').version")
           echo "APP_VERSION=$VERSION" >> $GITHUB_ENV
           mkdir -p release-apk
-          APK_FILE=$(find android/app/build/outputs/apk/ -name "*.apk" | head -n 1)
+          APK_FILE=$(find android/app/build/outputs/apk/release/ -name "*.apk" | head -n 1)
           cp "$APK_FILE" "release-apk/Smart-Attendance-v${VERSION}.apk"
           cp "$APK_FILE" "release-apk/Smart-Attendance-latest.apk"
           ls -la release-apk/

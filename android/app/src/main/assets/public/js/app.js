@@ -1,8 +1,8 @@
-// Smart Attendance Native App Controller v1.1.0 (FCM Push Alerts + Employee-Only Site Check)
+// Smart Attendance Native App Controller v1.1.1 (Release Mode + Option A Duty Status + UI Cleanup)
 
-const APP_VERSION = '1.1.0';
-const APP_WEB_VERSION = '1.1.0.0';
-const NATIVE_VERSION_CODE = 11;
+const APP_VERSION = '1.1.1';
+const APP_WEB_VERSION = '1.1.1.0';
+const NATIVE_VERSION_CODE = 12;
 const PRIMARY_API = 'https://attendance.stitchwaste.in';
 const FALLBACK_API = 'https://upbeat-greedily-rewire.ngrok-free.dev';
 const LOCAL_API = 'http://192.168.1.41:5055';
@@ -69,7 +69,6 @@ class AttendanceApp {
     this._pushListenersAttached = false;
     this._pushToastTimer = null;
     this._lastToastData = null;
-    this._bgLocationPrompted = false;
   }
 
   escHtml(str) {
@@ -286,7 +285,8 @@ class AttendanceApp {
           onDuty: false,
           apiBase: this.apiBase || PRIMARY_API,
           fallbackApiBase: FALLBACK_API,
-          sessionToken: ''
+          sessionToken: '',
+          siteName: ''
         });
       } else {
         await plugin.setState({
@@ -294,32 +294,9 @@ class AttendanceApp {
           onDuty: Boolean(this.activeShift),
           apiBase: this.apiBase || PRIMARY_API,
           fallbackApiBase: FALLBACK_API,
-          sessionToken: this.sessionToken || ''
+          sessionToken: this.sessionToken || '',
+          siteName: this.activeShift?.siteName || this.currentEmployee?.assignedSite || 'Workplace'
         });
-      }
-    } catch {}
-  }
-
-  async checkAndGuideBackgroundLocation(forcePrompt = false) {
-    if (this.isCurrentUserAdmin() || !this.currentEmployee || !this.sessionToken) return;
-    try {
-      const plugin = window.Capacitor?.Plugins?.AttendanceSiteCheck;
-      if (!plugin || typeof plugin.checkBackgroundLocationPermission !== 'function') return;
-      const status = await plugin.checkBackgroundLocationPermission();
-      if (status && status.backgroundGranted) return;
-      if (!forcePrompt && this._bgLocationPrompted) return;
-      this._bgLocationPrompted = true;
-      if (confirm('📍 Allow "All the time" Location for Duty Site Checks?\n\nYour Admin can verify on-site attendance while you are punched in. Please set Location → "Allow all the time" (and disable battery restrictions) in App Settings.\n\nOpen App Location Settings now?')) {
-        await this.openNativeLocationSettings();
-      }
-    } catch {}
-  }
-
-  async openNativeLocationSettings() {
-    try {
-      const plugin = window.Capacitor?.Plugins?.AttendanceSiteCheck;
-      if (plugin && typeof plugin.openAppLocationSettings === 'function') {
-        await plugin.openAppLocationSettings();
       }
     } catch {}
   }
@@ -588,13 +565,6 @@ class AttendanceApp {
       const prev = addSel.value;
       addSel.innerHTML = optionsHtml;
       if (prev && SITES[prev]) addSel.value = prev;
-    }
-
-    const editSel = document.getElementById('edit-shift-site');
-    if (editSel) {
-      const prev = editSel.value;
-      editSel.innerHTML = optionsHtml;
-      if (prev && SITES[prev]) editSel.value = prev;
     }
 
     const taskSel = document.getElementById('task-site');
@@ -1006,7 +976,6 @@ class AttendanceApp {
           this.renderDashboardHeader();
           this.showDashboard();
           this.loadMyTasks();
-          setTimeout(() => this.checkAndGuideBackgroundLocation(false), 1200);
         }
       } else {
         errBox.innerText = data.error || 'Invalid or expired verification code.';
@@ -1117,13 +1086,9 @@ class AttendanceApp {
     const shiftEmpSel = document.getElementById('admin-shift-emp');
     if (shiftEmpSel) {
       const prev = shiftEmpSel.value;
-      const sorted = [...nonAdmins].sort((a, b) => {
-        if (a.assignedSite === 'Devasya' && b.assignedSite !== 'Devasya') return -1;
-        if (b.assignedSite === 'Devasya' && a.assignedSite !== 'Devasya') return 1;
-        return (a.name || '').localeCompare(b.name || '');
-      });
+      const sorted = [...nonAdmins].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
       shiftEmpSel.innerHTML = sorted
-        .map(e => `<option value="${this.escHtml(e.phone)}">${this.escHtml(e.name)} [${this.escHtml(e.assignedSite || 'SW')}]</option>`)
+        .map(e => `<option value="${this.escHtml(e.phone)}">${this.escHtml(e.name)}</option>`)
         .join('');
       if (prev) shiftEmpSel.value = prev;
     }
@@ -1177,9 +1142,6 @@ class AttendanceApp {
           <div class="admin-card-actions">
             <button type="button" class="btn-admin-action" onclick="app.openAssignTaskModal('${safePhone}')">
               📋 Give Task
-            </button>
-            <button type="button" class="btn-admin-action" onclick="app.openEditShiftModal('${safePhone}')">
-              ✏️ Edit Shift
             </button>
             <button type="button" class="btn-admin-action" onclick="app.openAdminClientLogs('${safePhone}', '${safeName}')">
               🐞 Logs
@@ -2156,57 +2118,6 @@ class AttendanceApp {
       }
     } catch {
       errBox.innerText = '⚠️ Server connection error while saving employee.';
-      errBox.style.display = 'block';
-    }
-  }
-
-  openEditShiftModal(phone) {
-    this.populateSiteDropdowns();
-    const emp = this.cachedRoster.find(e => e.phone === phone);
-    if (!emp) return;
-
-    document.getElementById('edit-shift-phone').value = emp.phone;
-    document.getElementById('edit-shift-name').value = emp.name;
-    document.getElementById('edit-shift-company').value = emp.company || 'sw';
-    document.getElementById('edit-shift-start').value = emp.shiftStart || '09:00';
-    document.getElementById('edit-shift-end').value = emp.shiftEnd || '18:00';
-    document.getElementById('edit-shift-site').value = emp.assignedSite || 'SW_Office';
-    document.getElementById('edit-shift-subtitle').innerText = `Configuring hours for ${emp.name} (+91 ${emp.phone})`;
-    document.getElementById('edit-shift-error').style.display = 'none';
-    document.getElementById('modal-edit-shift').style.display = 'flex';
-  }
-
-  closeEditShiftModal() {
-    document.getElementById('modal-edit-shift').style.display = 'none';
-  }
-
-  async saveShiftEdit() {
-    const phone = document.getElementById('edit-shift-phone').value;
-    const name = document.getElementById('edit-shift-name').value;
-    const company = document.getElementById('edit-shift-company').value;
-    const shiftStart = (document.getElementById('edit-shift-start').value || '09:00').trim();
-    const shiftEnd = (document.getElementById('edit-shift-end').value || '18:00').trim();
-    const assignedSite = document.getElementById('edit-shift-site').value;
-    const errBox = document.getElementById('edit-shift-error');
-
-    errBox.style.display = 'none';
-    try {
-      const res = await fetch(`${this.apiBase}/api/admin/employees`, {
-        method: 'POST',
-        headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ phone, name, company, shiftStart, shiftEnd, assignedSite, active: true })
-      });
-      if (res.ok) {
-        alert(`✅ Shift updated for ${name} (${shiftStart} – ${shiftEnd})!`);
-        this.closeEditShiftModal();
-        this.loadAdminDashboardRoster();
-      } else {
-        const data = await res.json();
-        errBox.innerText = data.error || 'Failed to update shift.';
-        errBox.style.display = 'block';
-      }
-    } catch {
-      errBox.innerText = '⚠️ Server connection error while updating shift.';
       errBox.style.display = 'block';
     }
   }
@@ -3232,7 +3143,6 @@ class AttendanceApp {
       localStorage.setItem('app_active_shift', JSON.stringify(this.activeShift));
       this.logDiag('info', 'PUNCH_IN', `${this.activeSite.shortName} (${serverSuccess ? 'online' : 'offline'})`, this.shiftTiming);
       this.startDutyTimer();
-      setTimeout(() => this.checkAndGuideBackgroundLocation(false), 600);
 
       if (serverSuccess) {
         const lateNote = this.shiftTiming?.isLate ? `\n⏰ Late Arrival: +${this.shiftTiming.lateMinutes}m` : '';
@@ -3337,21 +3247,8 @@ class AttendanceApp {
   closeAdminModal() {
     document.getElementById('modal-admin').style.display = 'none';
   }
-  async openSettings() {
+  openSettings() {
     document.getElementById('modal-settings').style.display = 'flex';
-    const locWrap = document.getElementById('settings-location-option');
-    if (locWrap) {
-      locWrap.style.display = 'none';
-      if (!this.isCurrentUserAdmin() && this.currentEmployee) {
-        try {
-          const plugin = window.Capacitor?.Plugins?.AttendanceSiteCheck;
-          if (plugin && typeof plugin.checkBackgroundLocationPermission === 'function') {
-            const st = await plugin.checkBackgroundLocationPermission();
-            if (st && !st.backgroundGranted) locWrap.style.display = 'block';
-          }
-        } catch {}
-      }
-    }
   }
   closeSettings() {
     document.getElementById('modal-settings').style.display = 'none';
@@ -3372,7 +3269,7 @@ class AttendanceApp {
           : directUrl;
         this.latestApkUrl = serverUrl;
         document.getElementById('update-modal-title').innerText = `New Update v${data.latestVersion} Available!`;
-        document.getElementById('update-modal-notes').innerText = data.releaseNotes || 'New features and improvements.';
+        document.getElementById('update-modal-notes').innerText = 'A new version of Smart Attendance is available with performance and stability improvements.';
         document.getElementById('update-version-tag').innerText = `Version: v${data.latestVersion}`;
         document.getElementById('update-progress-wrap').style.display = 'none';
         document.getElementById('update-error-box').style.display = 'none';

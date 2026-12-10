@@ -346,7 +346,7 @@
 
       <footer class="app-footer">
         <span>Admin Authority Mode</span>
-        <span>v1.1.0 (Admin Console)</span>
+        <span>v1.1.1 (Admin Console)</span>
       </footer>
     </div>
 
@@ -583,16 +583,11 @@
           </div>
           <div class="settings-item">
             <span class="label">App Version:</span>
-            <span id="settings-version">v1.1.0 (Push Alerts + Site Check)</span>
+            <span id="settings-version">v1.1.1</span>
           </div>
         </div>
 
         <div class="settings-buttons">
-          <div id="settings-location-option" style="display: none;">
-            <button type="button" class="modal-btn btn-secondary" onclick="app.openNativeLocationSettings()" style="background: #FEF3C7; color: #92400E; font-weight: 700; border: 1px solid #FDE68A;">
-              📍 Enable "Allow all the time" Location
-            </button>
-          </div>
           <div id="settings-admin-option" style="display: none;">
             <button type="button" class="modal-btn btn-secondary" onclick="app.showAdminDashboard(); app.closeSettings();" style="background: #EFF6FF; color: #2563EB; font-weight: 700; border: 1px solid #BFDBFE;">
               👑 Open Admin Console App
@@ -666,52 +661,6 @@
           <div id="add-emp-error" class="error-box" style="display: none;"></div>
           <button type="button" id="btn-save-new-emp" class="btn-primary" onclick="app.saveNewEmployee()" style="margin-top: 8px; width: 100%; background: #2563EB;">
             💾 Save to Roster
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- 8. MODAL: EDIT EMPLOYEE SHIFT & SITE -->
-    <div id="modal-edit-shift" class="modal-overlay" style="display: none;">
-      <div class="modal-sheet" style="max-height: 85vh; overflow-y: auto;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-          <h3 style="margin: 0;">✏️ Edit Working Hours &amp; Site</h3>
-          <button type="button" onclick="app.closeEditShiftModal()" style="background: none; border: none; font-size: 20px; cursor: pointer;">✕</button>
-        </div>
-        <p class="subtext" id="edit-shift-subtitle">Updating employee shift configuration</p>
-
-        <input type="hidden" id="edit-shift-phone">
-        <input type="hidden" id="edit-shift-name">
-        <input type="hidden" id="edit-shift-company">
-
-        <div style="margin-top: 14px; display: flex; flex-direction: column; gap: 12px;">
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
-            <div>
-              <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Shift Start (HH:MM):</label>
-              <input type="text" id="edit-shift-start" class="form-input" placeholder="09:00">
-            </div>
-            <div>
-              <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Shift End (HH:MM):</label>
-              <input type="text" id="edit-shift-end" class="form-input" placeholder="18:00">
-            </div>
-          </div>
-          <div>
-            <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Assigned Workplace Site:</label>
-            <select id="edit-shift-site" class="form-input" style="height: 44px;">
-              <option value="SW_Office">SW Office, Chander Vihar</option>
-              <option value="Devasya">Devasya City Centre, Shahdara</option>
-              <option value="NPCL_KP4">NPCL KP-4, Greater Noida</option>
-              <option value="NPCL_KP1">NPCL KP-1, Greater Noida</option>
-              <option value="NPCL_KP2">NPCL KP-2, Greater Noida</option>
-              <option value="NPCL_KP3">NPCL KP-3, Greater Noida</option>
-              <option value="NPCL_Sigma4">NPCL Sigma-4, Greater Noida</option>
-              <option value="NPCL_Dadha">NPCL Dadha / Kasna</option>
-              <option value="NPCL_Surajpur">NPCL Surajpur Substation</option>
-            </select>
-          </div>
-          <div id="edit-shift-error" class="error-box" style="display: none;"></div>
-          <button type="button" id="btn-save-shift" class="btn-primary" onclick="app.saveShiftEdit()" style="margin-top: 8px; width: 100%; background: #2563EB;">
-            💾 Update Shift Configuration
           </button>
         </div>
       </div>
