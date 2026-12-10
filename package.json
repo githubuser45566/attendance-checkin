@@ -1,6 +1,6 @@
 {
   "name": "attendance-app",
-  "version": "1.0.9",
+  "version": "1.1.0",
   "description": "",
   "main": "index.js",
   "scripts": {
@@ -17,6 +17,7 @@
     "@capacitor/core": "^8.6.3",
     "@capacitor/device": "^8.0.3",
     "@capacitor/geolocation": "^8.2.6",
-    "@capacitor/preferences": "^8.0.1"
+    "@capacitor/preferences": "^8.0.1",
+    "@capacitor/push-notifications": "^8.1.3"
   }
 }

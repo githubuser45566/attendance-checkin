@@ -65,6 +65,17 @@ jobs:
           chmod 600 android/debug.keystore ~/.android/debug.keystore
           keytool -list -keystore android/debug.keystore -storepass android -alias androiddebugkey
 
+      - name: Restore Firebase google-services.json
+        env:
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+        run: |
+          if [ -z "$GOOGLE_SERVICES_JSON_B64" ]; then
+            echo "::error::GOOGLE_SERVICES_JSON_B64 secret is missing!"
+            exit 1
+          fi
+          printf '%s' "$GOOGLE_SERVICES_JSON_B64" | base64 -d > android/app/google-services.json
+          chmod 644 android/app/google-services.json
+
       - name: Build Android APK
         run: |
           set -o pipefail

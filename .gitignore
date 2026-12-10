@@ -9,3 +9,6 @@ android/.idea/
 android/local.properties
 android/debug.keystore
 *.keystore
+android/app/google-services.json
+*firebase-adminsdk*.json
+firebase-service-account*.json

@@ -1,8 +1,8 @@
-// Smart Attendance Native App Controller v1.0.9 (Admin 2FA & Session Hardening)
+// Smart Attendance Native App Controller v1.1.0 (FCM Push Alerts + Employee-Only Site Check)
 
-const APP_VERSION = '1.0.9';
-const APP_WEB_VERSION = '1.0.9.0';
-const NATIVE_VERSION_CODE = 10;
+const APP_VERSION = '1.1.0';
+const APP_WEB_VERSION = '1.1.0.0';
+const NATIVE_VERSION_CODE = 11;
 const PRIMARY_API = 'https://attendance.stitchwaste.in';
 const FALLBACK_API = 'https://upbeat-greedily-rewire.ngrok-free.dev';
 const LOCAL_API = 'http://192.168.1.41:5055';
@@ -65,6 +65,11 @@ class AttendanceApp {
     this._activeDetailImgUrl = null;
     this.selectedAdminShiftDates = [];
     this._otaChecking = false;
+    this.fcmToken = null;
+    this._pushListenersAttached = false;
+    this._pushToastTimer = null;
+    this._lastToastData = null;
+    this._bgLocationPrompted = false;
   }
 
   escHtml(str) {
@@ -127,6 +132,10 @@ class AttendanceApp {
       this.syncOfflineQueues();
       this.syncActiveShiftFromServer();
       this.loadMyTasks();
+      this.syncNativeSiteCheckState();
+      this.initPushNotifications();
+    } else {
+      this.syncNativeSiteCheckState();
     }
 
     this.refreshLocation();
@@ -222,6 +231,7 @@ class AttendanceApp {
           if (isActive && this.currentEmployee && this.sessionToken) {
             this.refreshLocation();
             this.syncActiveShiftFromServer();
+            this.syncNativeSiteCheckState();
             this.syncOfflineQueues();
             this.flushDiagLogs();
             this.checkOtaWebUpdate();
@@ -250,6 +260,277 @@ class AttendanceApp {
         this.loadMyTasks();
       }
     }, 30000);
+  }
+
+  formatRelativeAge(isoStr) {
+    if (!isoStr) return 'just now';
+    const ms = Date.parse(isoStr);
+    if (isNaN(ms)) return 'just now';
+    const diffSec = Math.max(0, Math.round((Date.now() - ms) / 1000));
+    if (diffSec < 60) return `${diffSec}s ago`;
+    const diffMin = Math.round(diffSec / 60);
+    if (diffMin < 60) return `${diffMin}m ago`;
+    const diffHr = Math.floor(diffMin / 60);
+    const remMin = diffMin % 60;
+    return `${diffHr}h ${remMin}m ago`;
+  }
+
+  async syncNativeSiteCheckState() {
+    try {
+      const plugin = window.Capacitor?.Plugins?.AttendanceSiteCheck;
+      if (!plugin || typeof plugin.setState !== 'function') return;
+      const isAdmin = Boolean(this.isCurrentUserAdmin() || !this.sessionToken);
+      if (isAdmin) {
+        await plugin.setState({
+          isAdmin: true,
+          onDuty: false,
+          apiBase: this.apiBase || PRIMARY_API,
+          fallbackApiBase: FALLBACK_API,
+          sessionToken: ''
+        });
+      } else {
+        await plugin.setState({
+          isAdmin: false,
+          onDuty: Boolean(this.activeShift),
+          apiBase: this.apiBase || PRIMARY_API,
+          fallbackApiBase: FALLBACK_API,
+          sessionToken: this.sessionToken || ''
+        });
+      }
+    } catch {}
+  }
+
+  async checkAndGuideBackgroundLocation(forcePrompt = false) {
+    if (this.isCurrentUserAdmin() || !this.currentEmployee || !this.sessionToken) return;
+    try {
+      const plugin = window.Capacitor?.Plugins?.AttendanceSiteCheck;
+      if (!plugin || typeof plugin.checkBackgroundLocationPermission !== 'function') return;
+      const status = await plugin.checkBackgroundLocationPermission();
+      if (status && status.backgroundGranted) return;
+      if (!forcePrompt && this._bgLocationPrompted) return;
+      this._bgLocationPrompted = true;
+      if (confirm('📍 Allow "All the time" Location for Duty Site Checks?\n\nYour Admin can verify on-site attendance while you are punched in. Please set Location → "Allow all the time" (and disable battery restrictions) in App Settings.\n\nOpen App Location Settings now?')) {
+        await this.openNativeLocationSettings();
+      }
+    } catch {}
+  }
+
+  async openNativeLocationSettings() {
+    try {
+      const plugin = window.Capacitor?.Plugins?.AttendanceSiteCheck;
+      if (plugin && typeof plugin.openAppLocationSettings === 'function') {
+        await plugin.openAppLocationSettings();
+      }
+    } catch {}
+  }
+
+  async initPushNotifications() {
+    if (!this.currentEmployee || !this.sessionToken) return;
+    const push = window.Capacitor?.Plugins?.PushNotifications;
+    if (!push) return;
+
+    try {
+      if (typeof push.createChannel === 'function') {
+        await push.createChannel({
+          id: 'attendance_tasks',
+          name: 'Tasks & Follow-ups',
+          description: 'Assigned tasks, follow-up pings, and task review alerts',
+          importance: 5,
+          visibility: 1,
+          vibration: true
+        }).catch(() => {});
+        await push.createChannel({
+          id: 'attendance_admin',
+          name: 'Admin Alerts',
+          description: 'Website quote enquiries and off-site employee alerts',
+          importance: 5,
+          visibility: 1,
+          vibration: true
+        }).catch(() => {});
+      }
+
+      if (!this._pushListenersAttached && typeof push.addListener === 'function') {
+        this._pushListenersAttached = true;
+
+        push.addListener('registration', (token) => {
+          const val = token?.value || '';
+          if (val) {
+            this.fcmToken = val;
+            this.registerFcmTokenWithServer(val);
+          }
+        });
+
+        push.addListener('registrationError', (err) => {
+          this.logDiag('warn', 'FCM_REG', err?.error || 'FCM registration error');
+        });
+
+        push.addListener('pushNotificationReceived', (notification) => {
+          const title = notification?.title || 'Smart Attendance';
+          const body = notification?.body || '';
+          const data = notification?.data || {};
+          this.showPushToast(title, body, data);
+          if (this.isCurrentUserAdmin()) {
+            if (this.adminTab === 'muster') this.loadAdminMuster();
+            this.loadAdminTasks();
+          } else {
+            this.loadMyTasks();
+          }
+        });
+
+        push.addListener('pushNotificationActionPerformed', (action) => {
+          const data = action?.notification?.data || {};
+          this.handlePushNotificationAction(data);
+        });
+      }
+
+      let perm = await push.checkPermissions();
+      if (perm.receive === 'prompt' || perm.receive === 'prompt-with-rationale') {
+        perm = await push.requestPermissions();
+      }
+      if (perm.receive === 'granted') {
+        await push.register();
+      }
+    } catch (err) {
+      this.logDiag('warn', 'FCM_INIT', err?.message || 'Push setup failed');
+    }
+  }
+
+  async registerFcmTokenWithServer(token) {
+    if (!this.sessionToken || !token) return;
+    try {
+      await fetch(`${this.apiBase}/api/push/register`, {
+        method: 'POST',
+        headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          fcmToken: token,
+          deviceId: this.deviceId,
+          platform: 'android'
+        })
+      });
+    } catch {}
+  }
+
+  showPushToast(title, body, data = null) {
+    const el = document.getElementById('push-toast');
+    const titleEl = document.getElementById('push-toast-title');
+    const bodyEl = document.getElementById('push-toast-body');
+    if (!el || !titleEl || !bodyEl) return;
+
+    this._lastToastData = data;
+    titleEl.innerText = title || 'Notification';
+    bodyEl.innerText = body || '';
+    el.style.display = 'block';
+    if (this._pushToastTimer) clearTimeout(this._pushToastTimer);
+    this._pushToastTimer = setTimeout(() => this.hidePushToast(), 7000);
+  }
+
+  hidePushToast() {
+    const el = document.getElementById('push-toast');
+    if (el) el.style.display = 'none';
+    if (this._pushToastTimer) {
+      clearTimeout(this._pushToastTimer);
+      this._pushToastTimer = null;
+    }
+  }
+
+  onPushToastTap() {
+    const data = this._lastToastData;
+    this.hidePushToast();
+    if (data) this.handlePushNotificationAction(data);
+  }
+
+  async handlePushNotificationAction(data = {}) {
+    if (!this.currentEmployee || !this.sessionToken) return;
+    const type = String(data.type || '');
+    const screen = String(data.screen || '');
+
+    if (screen === 'admin_muster' || ['NEW_ENQUIRY', 'EMPLOYEE_OFFSITE'].includes(type)) {
+      if (this.isCurrentUserAdmin()) {
+        this.showAdminDashboard();
+        this.switchAdminTab('muster');
+      }
+      return;
+    }
+
+    if (screen === 'emp_tasks' || type.startsWith('TASK_')) {
+      this.showDashboard();
+      this.switchEmployeeTab('tasks');
+      await this.loadMyTasks();
+      if (data.taskId) {
+        const task = (this.cachedMyTasks || []).find(t => t.id === data.taskId);
+        if (task && ['pending', 'in_progress', 'followup_needed'].includes(task.status)) {
+          this.openEmployeeTaskModal(task.id, task.status === 'pending' ? 'in_progress' : task.status);
+        }
+      }
+    }
+  }
+
+  async pingEmployeeSite(phone, btnEl) {
+    if (!phone || !this.isCurrentUserAdmin()) return;
+    const prevText = btnEl ? btnEl.innerText : '';
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.innerText = '⏳ Pinging...';
+    }
+    try {
+      const res = await fetch(`${this.apiBase}/api/admin/site-check`, {
+        method: 'POST',
+        headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ phone })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(`❌ ${data.error || 'Could not trigger live site check.'}`);
+      } else if (data.sentCount > 0) {
+        this.showPushToast('📡 Live Site Check Sent', 'Waiting 4–5 seconds for employee GPS response...');
+        setTimeout(() => this.loadAdminMuster(), 4500);
+      } else {
+        alert('⚠️ Employee phone has not registered for push alerts yet (needs v1.1.0 update and notification permission).');
+      }
+    } catch {
+      alert('⚠️ Server error while triggering live site check.');
+    } finally {
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.innerText = prevText || '📍 Check Live Site';
+      }
+    }
+  }
+
+  async pingAllActiveSites(btnEl) {
+    if (!this.isCurrentUserAdmin()) return;
+    const prevText = btnEl ? btnEl.innerText : '';
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.innerText = '⏳ Pinging...';
+    }
+    try {
+      const res = await fetch(`${this.apiBase}/api/admin/site-check`, {
+        method: 'POST',
+        headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ allActive: true })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(`❌ ${data.error || 'Failed to ping active employees.'}`);
+      } else {
+        const note = data.missingTokenPhones?.length
+          ? ` (${data.missingTokenPhones.length} device(s) not registered for push yet)`
+          : '';
+        this.showPushToast(
+          '📡 Site Check Broadcast Sent',
+          `Pinged ${data.sentCount || 0} active employee device(s)${note}. Refreshing shortly...`
+        );
+        setTimeout(() => this.loadAdminMuster(), 5000);
+      }
+    } catch {
+      alert('⚠️ Server error while pinging active employees.');
+    } finally {
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.innerText = prevText || '📍 Check All';
+      }
+    }
   }
 
   // --- API SERVER RESOLUTION ---
@@ -509,14 +790,46 @@ class AttendanceApp {
         todayEl.innerHTML = '<p style="color: var(--text-muted); font-size: 13px; text-align: center;">No punches recorded today yet.</p>';
       } else {
         const activeHtml = active.map(s => {
+          const empPhone = String(s.phone || '').replace(/\D/g, '').slice(-10);
+          const isAdminCard = Boolean(s.isAdminDevice || ADMIN_PHONES.includes(empPhone));
           const breakBadge = s.activeBreak
             ? ` • ☕ On ${this.escHtml(s.activeBreak.typeLabel || 'Break')} since ${this.escHtml(s.activeBreak.startTime || '')}`
             : (s.totalBreakMinutes ? ` • Breaks: ${s.totalBreakMinutes}m` : '');
           const lateBadge = s.shiftTiming?.isLate ? ` • ⏰ Late +${s.shiftTiming.lateMinutes}m` : '';
+
+          let siteCheckBlock = '';
+          if (isAdminCard) {
+            siteCheckBlock = `<div style="font-size: 11px; color: #64748B; margin-top: 4px;">👑 Management (Site tracking disabled)</div>`;
+          } else {
+            const sc = s.lastSiteCheck;
+            let statusHtml = `<span style="color: var(--text-muted);">Site check: Not checked yet</span>`;
+            if (sc) {
+              const ageText = this.formatRelativeAge(sc.checkedAt);
+              const mapsUrl = (Number.isFinite(Number(sc.lat)) && Number.isFinite(Number(sc.lng)))
+                ? ` • <a href="https://maps.google.com/?q=${encodeURIComponent(sc.lat)},${encodeURIComponent(sc.lng)}" target="_blank" rel="noopener" style="color: #2563EB; text-decoration: underline;">Map</a>`
+                : '';
+              const mockWarn = sc.isLikelyMock ? ' • ⚠️ Mock GPS' : '';
+              if (sc.inside && !sc.isLikelyMock) {
+                statusHtml = `<span style="color: #059669; font-weight: 600;">🟢 On Site (${this.escHtml(sc.distanceStr || '0m')} • ${this.escHtml(ageText)})</span>${mapsUrl}`;
+              } else {
+                statusHtml = `<span style="color: #DC2626; font-weight: 600;">🔴 Off Site (${this.escHtml(sc.distanceStr || '?')} • ${this.escHtml(ageText)})</span>${this.escHtml(mockWarn)}${mapsUrl}`;
+              }
+            }
+            const pingBtn = empPhone
+              ? `<button type="button" class="btn-admin-action" onclick="app.pingEmployeeSite('${this.escHtml(empPhone)}', this)" style="padding: 4px 9px; font-size: 11px; background: #EFF6FF; color: #1D4ED8; border: 1px solid #BFDBFE; white-space: nowrap;">📍 Check Live Site</button>`
+              : '';
+            siteCheckBlock = `
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; padding-top: 5px; border-top: 1px dashed #E2E8F0;">
+                <div style="font-size: 11px; line-height: 1.35;">${statusHtml}</div>
+                ${pingBtn}
+              </div>`;
+          }
+
           return `
           <div class="timeline-item" style="border-left: 3px solid #059669;">
             <div class="timeline-head"><strong>🟢 ${this.escHtml(s.name)}</strong><span>In: ${this.escHtml((s.loginTime || '').slice(0, 5))}</span></div>
             <div style="font-size: 11px; color: var(--text-muted);">On duty${s.loginGeofence?.siteName ? ` @ ${this.escHtml(s.loginGeofence.siteName)}` : ''}${lateBadge}${breakBadge}</div>
+            ${siteCheckBlock}
           </div>
         `;
         }).join('');
@@ -683,6 +996,8 @@ class AttendanceApp {
 
         await this.syncActiveShiftFromServer();
         this.flushPendingPunches();
+        await this.syncNativeSiteCheckState();
+        this.initPushNotifications();
 
         if (isAdmin) {
           this.showAdminDashboard();
@@ -691,6 +1006,7 @@ class AttendanceApp {
           this.renderDashboardHeader();
           this.showDashboard();
           this.loadMyTasks();
+          setTimeout(() => this.checkAndGuideBackgroundLocation(false), 1200);
         }
       } else {
         errBox.innerText = data.error || 'Invalid or expired verification code.';
@@ -709,6 +1025,7 @@ class AttendanceApp {
     localStorage.removeItem('app_auth_session');
     this.sessionToken = null;
     this.currentEmployee = null;
+    try { window.Capacitor?.Plugins?.AttendanceSiteCheck?.clearState(); } catch {}
     alert(customMsg);
     this.openOnboarding();
   }
@@ -721,10 +1038,14 @@ class AttendanceApp {
     if (this.sessionToken) {
       fetch(`${this.apiBase}/api/auth/logout`, {
         method: 'POST',
-        headers: this.getAuthHeaders()
+        headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ deviceId: this.deviceId, fcmToken: this.fcmToken || '' })
       }).catch(() => {});
     }
+    try { window.Capacitor?.Plugins?.PushNotifications?.unregister(); } catch {}
+    try { window.Capacitor?.Plugins?.AttendanceSiteCheck?.clearState(); } catch {}
     localStorage.removeItem('app_auth_session');
+    this.fcmToken = null;
     this.sessionToken = null;
     this.currentEmployee = null;
     this.closeSettings();
@@ -2181,6 +2502,7 @@ class AttendanceApp {
     this.dutyTimerInterval = setInterval(updateTimer, 1000);
     updateTimer();
     this.updateButtonStates();
+    this.syncNativeSiteCheckState();
   }
 
   stopDutyTimer() {
@@ -2191,6 +2513,7 @@ class AttendanceApp {
     this.totalBreakMinutes = 0;
     this.shiftTiming = null;
     localStorage.removeItem('app_active_shift');
+    this.syncNativeSiteCheckState();
 
     const inactView = document.getElementById('duty-inactive-view');
     const actView = document.getElementById('duty-active-view');
@@ -2909,6 +3232,7 @@ class AttendanceApp {
       localStorage.setItem('app_active_shift', JSON.stringify(this.activeShift));
       this.logDiag('info', 'PUNCH_IN', `${this.activeSite.shortName} (${serverSuccess ? 'online' : 'offline'})`, this.shiftTiming);
       this.startDutyTimer();
+      setTimeout(() => this.checkAndGuideBackgroundLocation(false), 600);
 
       if (serverSuccess) {
         const lateNote = this.shiftTiming?.isLate ? `\n⏰ Late Arrival: +${this.shiftTiming.lateMinutes}m` : '';
@@ -2999,6 +3323,8 @@ class AttendanceApp {
         token: data.token
       };
       localStorage.setItem('app_auth_session', JSON.stringify(this.currentEmployee));
+      await this.syncNativeSiteCheckState();
+      this.initPushNotifications();
       this.showAdminDashboard();
     } catch {
       alert('⚠️ Could not reach server for Admin 2FA verification.');
@@ -3011,8 +3337,21 @@ class AttendanceApp {
   closeAdminModal() {
     document.getElementById('modal-admin').style.display = 'none';
   }
-  openSettings() {
+  async openSettings() {
     document.getElementById('modal-settings').style.display = 'flex';
+    const locWrap = document.getElementById('settings-location-option');
+    if (locWrap) {
+      locWrap.style.display = 'none';
+      if (!this.isCurrentUserAdmin() && this.currentEmployee) {
+        try {
+          const plugin = window.Capacitor?.Plugins?.AttendanceSiteCheck;
+          if (plugin && typeof plugin.checkBackgroundLocationPermission === 'function') {
+            const st = await plugin.checkBackgroundLocationPermission();
+            if (st && !st.backgroundGranted) locWrap.style.display = 'block';
+          }
+        } catch {}
+      }
+    }
   }
   closeSettings() {
     document.getElementById('modal-settings').style.display = 'none';
