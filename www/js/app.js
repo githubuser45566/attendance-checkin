@@ -1,8 +1,8 @@
-// Smart Attendance Native App Controller v1.1.1 (Release Mode + Option A Duty Status + UI Cleanup)
+// Smart Attendance Native App Controller v1.1.2 (Dynamic SW/SIC Branding + Cleanup)
 
-const APP_VERSION = '1.1.1';
-const APP_WEB_VERSION = '1.1.1.3';
-const NATIVE_VERSION_CODE = 12;
+const APP_VERSION = '1.1.2';
+const APP_WEB_VERSION = '1.1.2.0';
+const NATIVE_VERSION_CODE = 13;
 const PRIMARY_API = 'https://attendance.stitchwaste.in';
 const LOCAL_API = 'http://192.168.1.45:5055';
 const FALLBACK_API = LOCAL_API;
@@ -17,7 +17,6 @@ let SITES = {
   NPCL_KP2: { id: 'NPCL_KP2', name: 'NPCL KP-2, Greater Noida', shortName: 'NPCL KP-2', lat: 28.4601248, lng: 77.4924289, radiusMeters: 250 },
   NPCL_KP3: { id: 'NPCL_KP3', name: 'NPCL KP-3, Greater Noida', shortName: 'NPCL KP-3', lat: 28.4775046, lng: 77.4858642, radiusMeters: 250 },
   NPCL_Sigma4: { id: 'NPCL_Sigma4', name: 'NPCL Sigma-4, Greater Noida', shortName: 'NPCL Sigma-4', lat: 28.4525252, lng: 77.5600518, radiusMeters: 250 },
-  NPCL_Dadha: { id: 'NPCL_Dadha', name: 'NPCL Dadha / Kasna', shortName: 'NPCL Dadha', lat: 28.4525252, lng: 77.5600518, radiusMeters: 250 },
   NPCL_Surajpur: { id: 'NPCL_Surajpur', name: 'NPCL Surajpur Substation', shortName: 'NPCL Surajpur', lat: 28.504950, lng: 77.461210, radiusMeters: 250 }
 };
 
@@ -82,7 +81,7 @@ class AttendanceApp {
   }
 
   getAuthHeaders(extra = {}) {
-    const h = { 'ngrok-skip-browser-warning': 'true', ...extra };
+    const h = { ...extra };
     if (this.sessionToken) h.Authorization = `Bearer ${this.sessionToken}`;
     return h;
   }
@@ -108,20 +107,25 @@ class AttendanceApp {
           this.sessionToken = parsed.token;
           const isAdmin = this.isCurrentUserAdmin();
           if (isAdmin) {
+            this.syncNativeBrand('sw');
             this.showAdminDashboard();
           } else {
             this.applyTheme(this.currentEmployee.company || 'sw');
+            this.syncNativeBrand();
             this.renderDashboardHeader();
             this.showDashboard();
           }
         } else {
           localStorage.removeItem('app_auth_session');
+          this.syncNativeBrand('default');
           this.openOnboarding();
         }
       } catch {
+        this.syncNativeBrand('default');
         this.openOnboarding();
       }
     } else {
+      this.syncNativeBrand('default');
       this.openOnboarding();
     }
 
@@ -252,6 +256,7 @@ class AttendanceApp {
   handleHardwareBack(capApp) {
     const modalClosers = [
       ['modal-action-confirm', () => this.closeConfirmModal()],
+      ['modal-admin-close-shift', () => this.closeAdminShiftModal()],
       ['modal-warning', () => this.closeModal()],
       ['modal-break', () => this.closeBreakModal()],
       ['modal-emp-task-update', () => this.closeEmployeeTaskModal()],
@@ -261,7 +266,6 @@ class AttendanceApp {
       ['modal-change-pin', () => this.closeChangePinModal()],
       ['modal-client-logs', () => this.closeClientLogsModal()],
       ['modal-settings', () => this.closeSettings()],
-      ['modal-admin', () => this.closeAdminModal()],
       ['modal-update', () => this.closeUpdateModal()]
     ];
     for (const [id, closeFn] of modalClosers) {
@@ -561,7 +565,6 @@ class AttendanceApp {
         const controller = new AbortController();
         const id = setTimeout(() => controller.abort(), timeoutMs);
         const res = await fetch(`${baseUrl}/api/app/version`, {
-          headers: { 'ngrok-skip-browser-warning': 'true' },
           signal: controller.signal
         });
         clearTimeout(id);
@@ -576,9 +579,7 @@ class AttendanceApp {
 
   async loadSiteRegistry() {
     try {
-      const res = await fetch(`${this.apiBase}/api/config/sites`, {
-        headers: { 'ngrok-skip-browser-warning': 'true' }
-      });
+      const res = await fetch(`${this.apiBase}/api/config/sites`);
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data.sites) && data.sites.length > 0) {
@@ -658,17 +659,45 @@ class AttendanceApp {
     this.deviceId = id;
     const devEl = document.getElementById('dash-device-id');
     if (devEl) devEl.innerText = `Device: ${this.deviceId.slice(0, 12)}`;
+    const verText = APP_WEB_VERSION === `${APP_VERSION}.0` ? `v${APP_VERSION}` : `v${APP_WEB_VERSION}`;
     const verEl = document.getElementById('dash-app-version');
-    if (verEl) verEl.innerText = APP_WEB_VERSION === `${APP_VERSION}.0` ? `v${APP_VERSION}` : `v${APP_WEB_VERSION}`;
+    if (verEl) verEl.innerText = verText;
+    const adminVerEl = document.getElementById('admin-app-version');
+    if (adminVerEl) adminVerEl.innerText = `${verText} (Admin Console)`;
+    const settingsVerEl = document.getElementById('settings-version');
+    if (settingsVerEl) settingsVerEl.innerText = verText;
   }
 
   // --- BRANDING & LOGO ---
+  resolveTargetBrand() {
+    if (!this.currentEmployee || !this.sessionToken) return 'default';
+    if (this.isCurrentUserAdmin()) return 'sw';
+    return this.currentEmployee.company === 'sic' ? 'sic' : 'sw';
+  }
+
+  async syncNativeBrand(brandOverride = null) {
+    const brand = brandOverride || this.resolveTargetBrand();
+    try {
+      const plugin = window.Capacitor?.Plugins?.AppBranding;
+      if (plugin && typeof plugin.setBrand === 'function') {
+        await plugin.setBrand({ company: brand });
+      }
+    } catch {}
+  }
+
   renderOnboardingBranding() {
     const lastComp = localStorage.getItem('app_last_company');
     const emojiEl = document.getElementById('onboarding-logo-emoji');
     const imgEl = document.getElementById('onboarding-logo-img');
     if (!emojiEl || !imgEl) return;
     if (lastComp === 'sw') {
+      imgEl.src = 'assets/stitchwaste.webp';
+      imgEl.alt = 'Stitch Waste';
+      emojiEl.style.display = 'none';
+      imgEl.style.display = 'block';
+    } else if (lastComp === 'sic') {
+      imgEl.src = 'assets/sictechnology.webp';
+      imgEl.alt = 'SIC Technology';
       emojiEl.style.display = 'none';
       imgEl.style.display = 'block';
     } else {
@@ -691,9 +720,12 @@ class AttendanceApp {
 
     const comp = this.currentEmployee.company || 'sw';
     const isSic = comp === 'sic';
-    const isSw = comp === 'sw';
 
-    if (orgLogo) orgLogo.style.display = isSw ? 'block' : 'none';
+    if (orgLogo) {
+      orgLogo.src = isSic ? 'assets/sictechnology.webp' : 'assets/stitchwaste.webp';
+      orgLogo.alt = isSic ? 'SIC Technology' : 'Stitch Waste';
+      orgLogo.style.display = 'block';
+    }
     if (orgBadge) {
       orgBadge.innerText = isSic ? 'SIC Technology' : (comp === 'all' ? 'All Organizations' : 'Stitch Waste');
       orgBadge.className = isSic ? 'org-indicator badge-sic' : 'org-indicator badge-sw';
@@ -784,6 +816,9 @@ class AttendanceApp {
 
     const todayEl = document.getElementById('admin-muster-today');
     const monthlyEl = document.getElementById('admin-muster-monthly');
+    const missedCard = document.getElementById('admin-muster-missed-card');
+    const missedEl = document.getElementById('admin-muster-missed');
+    const missedCountEl = document.getElementById('admin-muster-missed-count');
     try {
       const res = await fetch(`${this.apiBase}/api/admin/muster?month=${encodeURIComponent(month)}`, {
         headers: this.getAuthHeaders()
@@ -796,6 +831,35 @@ class AttendanceApp {
 
       const active = data.today?.active || [];
       const done = data.today?.completed || [];
+      const missed = data.missedLogouts || [];
+      this._adminClosableShifts = [];
+
+      if (missedCard && missedEl) {
+        if (missed.length > 0) {
+          missedCard.style.display = 'block';
+          if (missedCountEl) missedCountEl.innerText = String(missed.length);
+          missedEl.innerHTML = `<div style="display:flex;flex-direction:column;gap:6px;">${missed.map(s => {
+            const idx = this._adminClosableShifts.push(s) - 1;
+            const siteLabel = s.loginGeofence?.siteName ? ` @ ${this.escHtml(s.loginGeofence.siteName)}` : '';
+            return `
+              <div class="timeline-item" style="border-left: 3px solid #D97706;">
+                <div class="timeline-head">
+                  <strong>⚠️ ${this.escHtml(s.name)}</strong>
+                  <span>${this.escHtml(s.startDate || '')} • In: ${this.escHtml((s.loginTime || '').slice(0, 5))}</span>
+                </div>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px;">
+                  <div style="font-size: 11px; color: var(--text-muted);">${this.escHtml(s.status || 'Missing Logout')}${siteLabel}</div>
+                  <button type="button" class="btn-admin-action" onclick="app.openAdminCloseShiftModal(${idx})" style="padding: 4px 9px; font-size: 11px; background: #FEF3C7; color: #92400E; border: 1px solid #FDE68A; white-space: nowrap;">🕒 Close with Time</button>
+                </div>
+              </div>
+            `;
+          }).join('')}</div>`;
+        } else {
+          missedCard.style.display = 'none';
+          missedEl.innerHTML = '';
+        }
+      }
+
       if (!active.length && !done.length) {
         todayEl.innerHTML = '<p style="color: var(--text-muted); font-size: 13px; text-align: center;">No punches recorded today yet.</p>';
       } else {
@@ -806,10 +870,16 @@ class AttendanceApp {
             ? ` • ☕ On ${this.escHtml(s.activeBreak.typeLabel || 'Break')} since ${this.escHtml(s.activeBreak.startTime || '')}`
             : (s.totalBreakMinutes ? ` • Breaks: ${s.totalBreakMinutes}m` : '');
           const lateBadge = s.shiftTiming?.isLate ? ` • ⏰ Late +${s.shiftTiming.lateMinutes}m` : '';
+          const closeIdx = this._adminClosableShifts.push(s) - 1;
+          const closeBtn = `<button type="button" class="btn-admin-action" onclick="app.openAdminCloseShiftModal(${closeIdx})" style="padding: 4px 9px; font-size: 11px; background: #ECFDF5; color: #047857; border: 1px solid #A7F3D0; white-space: nowrap;">🕒 Close Shift</button>`;
 
           let siteCheckBlock = '';
           if (isAdminCard) {
-            siteCheckBlock = `<div style="font-size: 11px; color: #64748B; margin-top: 4px;">👑 Management (Site tracking disabled)</div>`;
+            siteCheckBlock = `
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; padding-top: 5px; border-top: 1px dashed #E2E8F0;">
+                <div style="font-size: 11px; color: #64748B;">👑 Management (Site tracking disabled)</div>
+                ${closeBtn}
+              </div>`;
           } else {
             const sc = s.lastSiteCheck;
             let statusHtml = `<span style="color: var(--text-muted);">Site check: Not checked yet</span>`;
@@ -829,9 +899,9 @@ class AttendanceApp {
               ? `<button type="button" class="btn-admin-action" onclick="app.pingEmployeeSite('${this.escHtml(empPhone)}', this)" style="padding: 4px 9px; font-size: 11px; background: #EFF6FF; color: #1D4ED8; border: 1px solid #BFDBFE; white-space: nowrap;">📍 Check Live Site</button>`
               : '';
             siteCheckBlock = `
-              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; padding-top: 5px; border-top: 1px dashed #E2E8F0;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; padding-top: 5px; border-top: 1px dashed #E2E8F0; flex-wrap: wrap;">
                 <div style="font-size: 11px; line-height: 1.35;">${statusHtml}</div>
-                ${pingBtn}
+                <div style="display: flex; gap: 6px; align-items: center;">${pingBtn}${closeBtn}</div>
               </div>`;
           }
 
@@ -897,7 +967,11 @@ class AttendanceApp {
     if (tab === 'tasks') {
       this.loadMyTasks();
     } else if (tab === 'shifts') {
-      this.loadShiftBoard();
+      if (this.empShiftsSubtab === 'history') {
+        this.loadMyShiftHistory();
+      } else {
+        this.loadShiftBoard();
+      }
     }
   }
 
@@ -946,7 +1020,7 @@ class AttendanceApp {
     try {
       const res = await fetch(`${this.apiBase}/api/auth/send-otp`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone, deviceId: this.deviceId })
       });
       const data = await res.json();
@@ -988,7 +1062,7 @@ class AttendanceApp {
     try {
       const res = await fetch(`${this.apiBase}/api/auth/verify-otp`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone, otp, deviceId: this.deviceId })
       });
       const data = await res.json();
@@ -1002,7 +1076,7 @@ class AttendanceApp {
           token: data.token
         };
         localStorage.setItem('app_auth_session', JSON.stringify(this.currentEmployee));
-        localStorage.setItem('app_last_company', this.currentEmployee.company || 'sw');
+        localStorage.setItem('app_last_company', isAdmin ? 'sw' : (this.currentEmployee.company || 'sw'));
 
         await this.syncActiveShiftFromServer();
         this.flushPendingPunches();
@@ -1010,9 +1084,11 @@ class AttendanceApp {
         this.initPushNotifications();
 
         if (isAdmin) {
+          this.syncNativeBrand('sw');
           this.showAdminDashboard();
         } else {
           this.applyTheme(this.currentEmployee.company || 'sw');
+          this.syncNativeBrand();
           this.renderDashboardHeader();
           this.showDashboard();
           this.loadMyTasks();
@@ -1035,6 +1111,7 @@ class AttendanceApp {
     this.sessionToken = null;
     this.currentEmployee = null;
     try { window.Capacitor?.Plugins?.AttendanceSiteCheck?.clearState(); } catch {}
+    this.syncNativeBrand('default');
     alert(customMsg);
     this.openOnboarding();
   }
@@ -1054,9 +1131,11 @@ class AttendanceApp {
     try { window.Capacitor?.Plugins?.PushNotifications?.unregister(); } catch {}
     try { window.Capacitor?.Plugins?.AttendanceSiteCheck?.clearState(); } catch {}
     localStorage.removeItem('app_auth_session');
+    localStorage.removeItem('app_last_company');
     this.fcmToken = null;
     this.sessionToken = null;
     this.currentEmployee = null;
+    this.syncNativeBrand('default');
     this.closeSettings();
     this.openOnboarding();
   }
@@ -2772,6 +2851,131 @@ class AttendanceApp {
     }
   }
 
+  switchEmployeeShiftsSubtab(mode = 'upcoming') {
+    this.empShiftsSubtab = mode === 'history' ? 'history' : 'upcoming';
+    const upPanel = document.getElementById('emp-shifts-upcoming-panel');
+    const histPanel = document.getElementById('emp-shifts-history-panel');
+    const upBtn = document.getElementById('emp-shifts-btn-upcoming');
+    const histBtn = document.getElementById('emp-shifts-btn-history');
+    if (upPanel) upPanel.style.display = this.empShiftsSubtab === 'upcoming' ? 'block' : 'none';
+    if (histPanel) histPanel.style.display = this.empShiftsSubtab === 'history' ? 'block' : 'none';
+    if (upBtn) upBtn.classList.toggle('active', this.empShiftsSubtab === 'upcoming');
+    if (histBtn) histBtn.classList.toggle('active', this.empShiftsSubtab === 'history');
+
+    if (this.empShiftsSubtab === 'history') {
+      this.loadMyShiftHistory();
+    } else {
+      this.loadShiftBoard();
+    }
+  }
+
+  async loadMyShiftHistory() {
+    const monthEl = document.getElementById('emp-history-month');
+    const summaryEl = document.getElementById('emp-history-summary');
+    const listEl = document.getElementById('emp-history-list');
+    const istMonth = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 7);
+    if (monthEl && !monthEl.value) monthEl.value = istMonth;
+    const month = monthEl?.value || istMonth;
+    const cacheKey = `app_my_shifts_${month}`;
+
+    try {
+      const res = await fetch(`${this.apiBase}/api/attendance/my-shifts?month=${encodeURIComponent(month)}`, {
+        headers: this.getAuthHeaders()
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      try { localStorage.setItem(cacheKey, JSON.stringify(data)); } catch {}
+      this.renderMyShiftHistory(data, summaryEl, listEl);
+    } catch {
+      let cached = null;
+      try {
+        const raw = localStorage.getItem(cacheKey);
+        if (raw) cached = JSON.parse(raw);
+      } catch {}
+      if (cached) {
+        this.renderMyShiftHistory(cached, summaryEl, listEl, true);
+      } else if (listEl) {
+        listEl.innerHTML = '<p style="color: var(--danger); font-size: 13px; text-align: center;">Failed to load past shifts. Check connection.</p>';
+      }
+    }
+  }
+
+  renderMyShiftHistory(data, summaryEl, listEl, isOffline = false) {
+    const sum = data?.summary || {};
+    if (summaryEl) {
+      summaryEl.innerHTML = `
+        <span class="chip status-completed">Full: ${Number(sum.fullDays || 0)}</span>
+        <span class="chip status-pending">Half: ${Number(sum.halfDays || 0)}</span>
+        <span class="chip status-followup_needed">Short: ${Number(sum.shortShifts || 0)}</span>
+        <span class="chip">⏱️ ${this.escHtml(sum.totalHoursStr || '0h 0m')}</span>
+        ${sum.totalBreakMinutes ? `<span class="chip">☕ Breaks: ${Number(sum.totalBreakMinutes)}m</span>` : ''}
+        ${isOffline ? `<span class="chip status-pending">Offline Cache</span>` : ''}
+      `;
+    }
+
+    if (!listEl) return;
+    const cards = [];
+    const active = data?.activeShift;
+    if (active) {
+      const inHm = active.loginTime ? active.loginTime.slice(0, 5) : '--:--';
+      const siteStr = active.loginSite ? ` @ ${this.escHtml(active.loginSite)}` : '';
+      const lateTag = active.shiftTiming?.isLate
+        ? `<span class="chip timing-chip-late">⏰ Late +${Number(active.shiftTiming.lateMinutes || 0)}m</span>`
+        : '';
+      cards.push(`
+        <div class="timeline-item" style="border-left: 3px solid #059669;">
+          <div class="timeline-head">
+            <strong>🟢 ${this.escHtml(active.startDate || '')} (On Duty)</strong>
+            <span>In: ${this.escHtml(inHm)}</span>
+          </div>
+          <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Currently active${siteStr}</div>
+          ${lateTag ? `<div class="task-chips" style="margin-top: 6px;">${lateTag}</div>` : ''}
+        </div>
+      `);
+    }
+
+    const shifts = Array.isArray(data?.shifts) ? data.shifts : [];
+    for (const s of shifts) {
+      const inHm = s.loginTime ? s.loginTime.slice(0, 5) : '--:--';
+      const outHm = s.logoutTime ? s.logoutTime.slice(0, 5) : '--:--';
+      const statusText = String(s.status || 'Completed');
+      const isMissing = statusText.startsWith('Missing');
+      const borderCol = isMissing ? '#DC2626' : (s.isFullShift ? '#059669' : '#D97706');
+      const dateLabel = s.isOvernight && s.endDate && s.endDate !== s.startDate
+        ? `${s.startDate} → ${s.endDate.slice(5)}`
+        : (s.startDate || s.endDate || '');
+      const siteParts = [];
+      if (s.loginSite) siteParts.push(`In: ${s.loginSite}`);
+      if (s.logoutSite && s.logoutSite !== s.loginSite) siteParts.push(`Out: ${s.logoutSite}`);
+      const siteLine = siteParts.length
+        ? `<div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">📍 ${this.escHtml(siteParts.join(' • '))}</div>`
+        : '';
+
+      const tags = [];
+      tags.push(`<span class="chip ${isMissing ? 'status-followup_needed' : (s.isFullShift ? 'status-completed' : 'status-pending')}">${this.escHtml(statusText)}</span>`);
+      if (s.totalBreakMinutes) tags.push(`<span class="chip">☕ ${Number(s.totalBreakMinutes)}m break</span>`);
+      if (s.shiftTiming?.isLate) tags.push(`<span class="chip timing-chip-late">⏰ Late +${Number(s.shiftTiming.lateMinutes || 0)}m</span>`);
+      if (s.shiftTiming?.isEarlyLeave) tags.push(`<span class="chip timing-chip-early">🏃 Early -${Number(s.shiftTiming.earlyLeaveMinutes || 0)}m</span>`);
+
+      cards.push(`
+        <div class="timeline-item" style="border-left: 3px solid ${borderCol};">
+          <div class="timeline-head">
+            <strong>${this.escHtml(dateLabel)}</strong>
+            <span>${this.escHtml(inHm)} – ${this.escHtml(outHm)} • <strong>${this.escHtml(s.durationStr || '0h 0m')}</strong></span>
+          </div>
+          ${siteLine}
+          <div class="task-chips" style="margin-top: 6px;">${tags.join('')}</div>
+        </div>
+      `);
+    }
+
+    if (!cards.length) {
+      listEl.innerHTML = '<p style="color: var(--text-muted); font-size: 13px; text-align: center; padding: 14px 0;">No shifts recorded for this month.</p>';
+    } else {
+      listEl.innerHTML = `<div style="display:flex;flex-direction:column;gap:8px;">${cards.join('')}</div>`;
+    }
+  }
+
   getTodayISTStr() {
     return new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
   }
@@ -3019,7 +3223,11 @@ class AttendanceApp {
   // --- PUNCH & OFFLINE RETRY QUEUE ---
   requestPunch(action) {
     if (!this.isInsideGeofence) {
-      alert('You must be within the authorized workplace site boundary to punch attendance!');
+      if (action === 'LOGOUT' && this.activeShift) {
+        alert('You are outside the workplace boundary! If you forgot to punch out before leaving, ask your Admin/Supervisor in person to close your shift.');
+      } else {
+        alert('You must be within the authorized workplace site boundary to punch attendance!');
+      }
       return;
     }
     if (action === 'LOGIN') {
@@ -3366,7 +3574,7 @@ class AttendanceApp {
     try {
       const step1Res = await fetch(`${this.apiBase}/api/admin/send-2fa-otp`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone, pin: pin.trim() })
       });
       const step1Data = await step1Res.json();
@@ -3380,7 +3588,7 @@ class AttendanceApp {
 
       const res = await fetch(`${this.apiBase}/api/admin/verify-2fa`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           phone,
           pin: pin.trim(),
@@ -3404,7 +3612,9 @@ class AttendanceApp {
         token: data.token
       };
       localStorage.setItem('app_auth_session', JSON.stringify(this.currentEmployee));
+      localStorage.setItem('app_last_company', 'sw');
       await this.syncNativeSiteCheckState();
+      this.syncNativeBrand('sw');
       this.initPushNotifications();
       this.showAdminDashboard();
     } catch {
@@ -3412,12 +3622,6 @@ class AttendanceApp {
     }
   }
 
-  openAdminModal() {
-    document.getElementById('modal-admin').style.display = 'flex';
-  }
-  closeAdminModal() {
-    document.getElementById('modal-admin').style.display = 'none';
-  }
   openSettings() {
     document.getElementById('modal-settings').style.display = 'flex';
   }
@@ -3427,12 +3631,10 @@ class AttendanceApp {
 
   async checkForUpdates() {
     try {
-      const res = await fetch(`${this.apiBase}/api/app/version?current=${APP_VERSION}`, {
-        headers: { 'ngrok-skip-browser-warning': 'true' }
-      });
+      const res = await fetch(`${this.apiBase}/api/app/version?current=${APP_VERSION}`);
       if (!res.ok) return;
       const data = await res.json();
-      if (data && data.hasUpdate && data.latestVersion !== APP_VERSION) {
+      if (data && data.hasUpdate && this.isNewerVersion(data.latestVersion, APP_VERSION)) {
         const directUrl = `${this.apiBase}/downloads/attendance-latest.apk`;
         const isPrivateGitHub = data.apkDownloadUrl && data.apkDownloadUrl.includes('github.com/githubuser45566/attendance-checkin');
         const serverUrl = data.apkDownloadUrl && !isPrivateGitHub
@@ -3458,9 +3660,7 @@ class AttendanceApp {
 
     this._otaChecking = true;
     try {
-      const res = await fetch(`${this.apiBase}/ota/www-manifest.json`, {
-        headers: { 'ngrok-skip-browser-warning': 'true' }
-      });
+      const res = await fetch(`${this.apiBase}/ota/www-manifest.json`);
       if (!res.ok) return;
       const manifest = await res.json();
       if (!manifest || !manifest.webVersion) return;
@@ -3568,6 +3768,182 @@ class AttendanceApp {
     }
 
     window.open(url, '_system') || (window.location.href = url);
+  }
+
+  // --- ADMIN-ONLY SHIFT CLOSURE WITH CUSTOM DATE & TIME ---
+  openAdminCloseShiftModal(idx) {
+    if (!this.isCurrentUserAdmin()) {
+      alert('Only Admins are authorized to close employee shifts.');
+      return;
+    }
+    const shift = (this._adminClosableShifts || [])[idx];
+    if (!shift) return;
+    this._closingShiftTarget = shift;
+
+    const istNow = new Date(Date.now() + 5.5 * 3600 * 1000);
+    const istToday = istNow.toISOString().slice(0, 10);
+    const istTime = istNow.toISOString().slice(11, 16);
+    const loginHm = (shift.loginTime || '09:00').slice(0, 5);
+    const defaultTime = /^\d{2}:\d{2}$/.test(shift.scheduledEnd || '') ? shift.scheduledEnd : istTime;
+    let defaultDate = shift.startDate || istToday;
+    if (/^\d{2}:\d{2}$/.test(defaultTime) && /^\d{2}:\d{2}$/.test(loginHm) && defaultTime < loginHm) {
+      const dt = new Date(`${defaultDate}T00:00:00Z`);
+      dt.setUTCDate(dt.getUTCDate() + 1);
+      defaultDate = dt.toISOString().slice(0, 10);
+    }
+
+    const metaEl = document.getElementById('admin-close-meta');
+    const dateEl = document.getElementById('admin-close-date');
+    const timeEl = document.getElementById('admin-close-time');
+    const siteEl = document.getElementById('admin-close-site');
+    const reasonEl = document.getElementById('admin-close-reason');
+    const errEl = document.getElementById('admin-close-error');
+
+    if (metaEl) {
+      const site = shift.loginGeofence?.siteName ? ` @ ${shift.loginGeofence.siteName}` : '';
+      const sched = shift.scheduledEnd ? ` • Scheduled End: ${shift.scheduledEnd}` : '';
+      metaEl.innerHTML = `<strong>${this.escHtml(shift.name || shift.phone || 'Employee')}</strong>${this.escHtml(site)}<br>Login: <strong>${this.escHtml(shift.startDate || istToday)} ${this.escHtml(loginHm)}</strong>${this.escHtml(sched)}`;
+    }
+    if (dateEl) dateEl.value = defaultDate;
+    if (timeEl) timeEl.value = defaultTime;
+    if (siteEl) {
+      const siteOpts = Object.values(SITES).map(s => `<option value="${this.escHtml(s.id)}">${this.escHtml(s.shortName || s.name)}</option>`).join('');
+      siteEl.innerHTML = `<option value="">Same as Login / Assigned Site</option>${siteOpts}`;
+      const preselect = shift.loginGeofence?.siteKey || shift.assignedSite || '';
+      siteEl.value = SITES[preselect] ? preselect : '';
+    }
+    if (reasonEl) reasonEl.value = 'Admin closed (forgot punch out)';
+    if (errEl) {
+      errEl.style.display = 'none';
+      errEl.innerText = '';
+    }
+
+    this.updateAdminClosePreview();
+    const modal = document.getElementById('modal-admin-close-shift');
+    if (modal) modal.style.display = 'flex';
+  }
+
+  updateAdminClosePreview() {
+    const previewEl = document.getElementById('admin-close-preview');
+    const errEl = document.getElementById('admin-close-error');
+    const shift = this._closingShiftTarget;
+    if (!previewEl || !shift) return;
+
+    const logoutDate = document.getElementById('admin-close-date')?.value || '';
+    const logoutTime = document.getElementById('admin-close-time')?.value || '';
+    const loginDate = shift.startDate || logoutDate;
+    const loginTime = (shift.loginTime || '00:00').slice(0, 5);
+
+    if (!logoutDate || !logoutTime) {
+      previewEl.innerText = 'Select logout date and time.';
+      return;
+    }
+
+    const t1 = Date.parse(`${loginDate}T${loginTime}:00+05:30`);
+    const t2 = Date.parse(`${logoutDate}T${logoutTime}:00+05:30`);
+    if (isNaN(t1) || isNaN(t2) || t2 < t1) {
+      previewEl.style.background = '#FEF2F2';
+      previewEl.style.color = '#B91C1C';
+      previewEl.style.borderColor = '#FECACA';
+      previewEl.innerText = '⚠️ Logout date/time cannot be earlier than login time.';
+      return;
+    }
+
+    const mins = Math.round((t2 - t1) / 60000);
+    const hrs = Math.floor(mins / 60);
+    const rem = mins % 60;
+    let tier = 'Full Day (8h+)';
+    if (mins < 240) tier = 'No Pay (<4h)';
+    else if (mins < 420) tier = 'Half Day (4h–7h)';
+    else if (mins < 480) tier = 'Short Shift (<8h)';
+
+    previewEl.style.background = '#EFF6FF';
+    previewEl.style.color = '#1E40AF';
+    previewEl.style.borderColor = '#BFDBFE';
+    previewEl.innerText = `⏱️ Duration: ${hrs}h ${rem}m • ${tier}`;
+    if (errEl) errEl.style.display = 'none';
+  }
+
+  closeAdminShiftModal() {
+    const modal = document.getElementById('modal-admin-close-shift');
+    if (modal) modal.style.display = 'none';
+    this._closingShiftTarget = null;
+  }
+
+  async submitAdminCloseShift() {
+    if (!this.isCurrentUserAdmin()) {
+      alert('Unauthorized: Admin access required.');
+      return;
+    }
+    const shift = this._closingShiftTarget;
+    if (!shift) return;
+
+    const logoutDate = (document.getElementById('admin-close-date')?.value || '').trim();
+    const logoutTime = (document.getElementById('admin-close-time')?.value || '').trim();
+    const logoutSiteId = (document.getElementById('admin-close-site')?.value || '').trim();
+    const reason = (document.getElementById('admin-close-reason')?.value || '').trim() || 'Admin Manual Close';
+    const errEl = document.getElementById('admin-close-error');
+    const btn = document.getElementById('btn-submit-admin-close');
+
+    if (!logoutDate || !logoutTime) {
+      if (errEl) {
+        errEl.innerText = 'Please select both logout date and time.';
+        errEl.style.display = 'block';
+      }
+      return;
+    }
+
+    if (btn) {
+      btn.disabled = true;
+      btn.innerText = '⏳ Closing Shift...';
+    }
+    if (errEl) errEl.style.display = 'none';
+
+    try {
+      const res = await fetch(`${this.apiBase}/api/admin/shifts/close`, {
+        method: 'POST',
+        headers: {
+          ...this.getAuthHeaders(),
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          workerName: shift.name,
+          phone: shift.phone || '',
+          startDate: shift.startDate || '',
+          logoutDate,
+          logoutTime,
+          logoutSiteId,
+          reason
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        if (errEl) {
+          errEl.innerText = data.error || 'Failed to close shift.';
+          errEl.style.display = 'block';
+        }
+        return;
+      }
+
+      const closed = data.shift || {};
+      this.closeAdminShiftModal();
+      this.showPushToast(
+        'Shift Closed',
+        `${closed.name || shift.name} closed at ${(closed.logoutTime || logoutTime).slice(0, 5)} (${closed.durationStr || 'Done'})`,
+        {}
+      );
+      await this.loadAdminMuster();
+    } catch {
+      if (errEl) {
+        errEl.innerText = 'Network error. Please verify server connection and retry.';
+        errEl.style.display = 'block';
+      }
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerText = '✅ Confirm Close Shift';
+      }
+    }
   }
 }
 

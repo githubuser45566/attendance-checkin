@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(InAppUpdaterPlugin.class);
         registerPlugin(AttendanceSiteCheckPlugin.class);
+        registerPlugin(AppBrandingPlugin.class);
         super.onCreate(savedInstanceState);
         ensureNotificationChannels();
     }

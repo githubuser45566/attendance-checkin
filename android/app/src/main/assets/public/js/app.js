@@ -1,8 +1,8 @@
-// Smart Attendance Native App Controller v1.1.1 (Release Mode + Option A Duty Status + UI Cleanup)
+// Smart Attendance Native App Controller v1.1.2 (Dynamic SW/SIC Branding + Cleanup)
 
-const APP_VERSION = '1.1.1';
-const APP_WEB_VERSION = '1.1.1.6';
-const NATIVE_VERSION_CODE = 12;
+const APP_VERSION = '1.1.2';
+const APP_WEB_VERSION = '1.1.2.0';
+const NATIVE_VERSION_CODE = 13;
 const PRIMARY_API = 'https://attendance.stitchwaste.in';
 const LOCAL_API = 'http://192.168.1.45:5055';
 const FALLBACK_API = LOCAL_API;
@@ -81,7 +81,7 @@ class AttendanceApp {
   }
 
   getAuthHeaders(extra = {}) {
-    const h = { 'ngrok-skip-browser-warning': 'true', ...extra };
+    const h = { ...extra };
     if (this.sessionToken) h.Authorization = `Bearer ${this.sessionToken}`;
     return h;
   }
@@ -107,20 +107,25 @@ class AttendanceApp {
           this.sessionToken = parsed.token;
           const isAdmin = this.isCurrentUserAdmin();
           if (isAdmin) {
+            this.syncNativeBrand('sw');
             this.showAdminDashboard();
           } else {
             this.applyTheme(this.currentEmployee.company || 'sw');
+            this.syncNativeBrand();
             this.renderDashboardHeader();
             this.showDashboard();
           }
         } else {
           localStorage.removeItem('app_auth_session');
+          this.syncNativeBrand('default');
           this.openOnboarding();
         }
       } catch {
+        this.syncNativeBrand('default');
         this.openOnboarding();
       }
     } else {
+      this.syncNativeBrand('default');
       this.openOnboarding();
     }
 
@@ -261,7 +266,6 @@ class AttendanceApp {
       ['modal-change-pin', () => this.closeChangePinModal()],
       ['modal-client-logs', () => this.closeClientLogsModal()],
       ['modal-settings', () => this.closeSettings()],
-      ['modal-admin', () => this.closeAdminModal()],
       ['modal-update', () => this.closeUpdateModal()]
     ];
     for (const [id, closeFn] of modalClosers) {
@@ -561,7 +565,6 @@ class AttendanceApp {
         const controller = new AbortController();
         const id = setTimeout(() => controller.abort(), timeoutMs);
         const res = await fetch(`${baseUrl}/api/app/version`, {
-          headers: { 'ngrok-skip-browser-warning': 'true' },
           signal: controller.signal
         });
         clearTimeout(id);
@@ -576,9 +579,7 @@ class AttendanceApp {
 
   async loadSiteRegistry() {
     try {
-      const res = await fetch(`${this.apiBase}/api/config/sites`, {
-        headers: { 'ngrok-skip-browser-warning': 'true' }
-      });
+      const res = await fetch(`${this.apiBase}/api/config/sites`);
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data.sites) && data.sites.length > 0) {
@@ -658,17 +659,45 @@ class AttendanceApp {
     this.deviceId = id;
     const devEl = document.getElementById('dash-device-id');
     if (devEl) devEl.innerText = `Device: ${this.deviceId.slice(0, 12)}`;
+    const verText = APP_WEB_VERSION === `${APP_VERSION}.0` ? `v${APP_VERSION}` : `v${APP_WEB_VERSION}`;
     const verEl = document.getElementById('dash-app-version');
-    if (verEl) verEl.innerText = APP_WEB_VERSION === `${APP_VERSION}.0` ? `v${APP_VERSION}` : `v${APP_WEB_VERSION}`;
+    if (verEl) verEl.innerText = verText;
+    const adminVerEl = document.getElementById('admin-app-version');
+    if (adminVerEl) adminVerEl.innerText = `${verText} (Admin Console)`;
+    const settingsVerEl = document.getElementById('settings-version');
+    if (settingsVerEl) settingsVerEl.innerText = verText;
   }
 
   // --- BRANDING & LOGO ---
+  resolveTargetBrand() {
+    if (!this.currentEmployee || !this.sessionToken) return 'default';
+    if (this.isCurrentUserAdmin()) return 'sw';
+    return this.currentEmployee.company === 'sic' ? 'sic' : 'sw';
+  }
+
+  async syncNativeBrand(brandOverride = null) {
+    const brand = brandOverride || this.resolveTargetBrand();
+    try {
+      const plugin = window.Capacitor?.Plugins?.AppBranding;
+      if (plugin && typeof plugin.setBrand === 'function') {
+        await plugin.setBrand({ company: brand });
+      }
+    } catch {}
+  }
+
   renderOnboardingBranding() {
     const lastComp = localStorage.getItem('app_last_company');
     const emojiEl = document.getElementById('onboarding-logo-emoji');
     const imgEl = document.getElementById('onboarding-logo-img');
     if (!emojiEl || !imgEl) return;
     if (lastComp === 'sw') {
+      imgEl.src = 'assets/stitchwaste.webp';
+      imgEl.alt = 'Stitch Waste';
+      emojiEl.style.display = 'none';
+      imgEl.style.display = 'block';
+    } else if (lastComp === 'sic') {
+      imgEl.src = 'assets/sictechnology.webp';
+      imgEl.alt = 'SIC Technology';
       emojiEl.style.display = 'none';
       imgEl.style.display = 'block';
     } else {
@@ -691,9 +720,12 @@ class AttendanceApp {
 
     const comp = this.currentEmployee.company || 'sw';
     const isSic = comp === 'sic';
-    const isSw = comp === 'sw';
 
-    if (orgLogo) orgLogo.style.display = isSw ? 'block' : 'none';
+    if (orgLogo) {
+      orgLogo.src = isSic ? 'assets/sictechnology.webp' : 'assets/stitchwaste.webp';
+      orgLogo.alt = isSic ? 'SIC Technology' : 'Stitch Waste';
+      orgLogo.style.display = 'block';
+    }
     if (orgBadge) {
       orgBadge.innerText = isSic ? 'SIC Technology' : (comp === 'all' ? 'All Organizations' : 'Stitch Waste');
       orgBadge.className = isSic ? 'org-indicator badge-sic' : 'org-indicator badge-sw';
@@ -988,7 +1020,7 @@ class AttendanceApp {
     try {
       const res = await fetch(`${this.apiBase}/api/auth/send-otp`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone, deviceId: this.deviceId })
       });
       const data = await res.json();
@@ -1030,7 +1062,7 @@ class AttendanceApp {
     try {
       const res = await fetch(`${this.apiBase}/api/auth/verify-otp`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone, otp, deviceId: this.deviceId })
       });
       const data = await res.json();
@@ -1044,7 +1076,7 @@ class AttendanceApp {
           token: data.token
         };
         localStorage.setItem('app_auth_session', JSON.stringify(this.currentEmployee));
-        localStorage.setItem('app_last_company', this.currentEmployee.company || 'sw');
+        localStorage.setItem('app_last_company', isAdmin ? 'sw' : (this.currentEmployee.company || 'sw'));
 
         await this.syncActiveShiftFromServer();
         this.flushPendingPunches();
@@ -1052,9 +1084,11 @@ class AttendanceApp {
         this.initPushNotifications();
 
         if (isAdmin) {
+          this.syncNativeBrand('sw');
           this.showAdminDashboard();
         } else {
           this.applyTheme(this.currentEmployee.company || 'sw');
+          this.syncNativeBrand();
           this.renderDashboardHeader();
           this.showDashboard();
           this.loadMyTasks();
@@ -1077,6 +1111,7 @@ class AttendanceApp {
     this.sessionToken = null;
     this.currentEmployee = null;
     try { window.Capacitor?.Plugins?.AttendanceSiteCheck?.clearState(); } catch {}
+    this.syncNativeBrand('default');
     alert(customMsg);
     this.openOnboarding();
   }
@@ -1096,9 +1131,11 @@ class AttendanceApp {
     try { window.Capacitor?.Plugins?.PushNotifications?.unregister(); } catch {}
     try { window.Capacitor?.Plugins?.AttendanceSiteCheck?.clearState(); } catch {}
     localStorage.removeItem('app_auth_session');
+    localStorage.removeItem('app_last_company');
     this.fcmToken = null;
     this.sessionToken = null;
     this.currentEmployee = null;
+    this.syncNativeBrand('default');
     this.closeSettings();
     this.openOnboarding();
   }
@@ -3537,7 +3574,7 @@ class AttendanceApp {
     try {
       const step1Res = await fetch(`${this.apiBase}/api/admin/send-2fa-otp`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone, pin: pin.trim() })
       });
       const step1Data = await step1Res.json();
@@ -3551,7 +3588,7 @@ class AttendanceApp {
 
       const res = await fetch(`${this.apiBase}/api/admin/verify-2fa`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           phone,
           pin: pin.trim(),
@@ -3575,7 +3612,9 @@ class AttendanceApp {
         token: data.token
       };
       localStorage.setItem('app_auth_session', JSON.stringify(this.currentEmployee));
+      localStorage.setItem('app_last_company', 'sw');
       await this.syncNativeSiteCheckState();
+      this.syncNativeBrand('sw');
       this.initPushNotifications();
       this.showAdminDashboard();
     } catch {
@@ -3583,12 +3622,6 @@ class AttendanceApp {
     }
   }
 
-  openAdminModal() {
-    document.getElementById('modal-admin').style.display = 'flex';
-  }
-  closeAdminModal() {
-    document.getElementById('modal-admin').style.display = 'none';
-  }
   openSettings() {
     document.getElementById('modal-settings').style.display = 'flex';
   }
@@ -3598,12 +3631,10 @@ class AttendanceApp {
 
   async checkForUpdates() {
     try {
-      const res = await fetch(`${this.apiBase}/api/app/version?current=${APP_VERSION}`, {
-        headers: { 'ngrok-skip-browser-warning': 'true' }
-      });
+      const res = await fetch(`${this.apiBase}/api/app/version?current=${APP_VERSION}`);
       if (!res.ok) return;
       const data = await res.json();
-      if (data && data.hasUpdate && data.latestVersion !== APP_VERSION) {
+      if (data && data.hasUpdate && this.isNewerVersion(data.latestVersion, APP_VERSION)) {
         const directUrl = `${this.apiBase}/downloads/attendance-latest.apk`;
         const isPrivateGitHub = data.apkDownloadUrl && data.apkDownloadUrl.includes('github.com/githubuser45566/attendance-checkin');
         const serverUrl = data.apkDownloadUrl && !isPrivateGitHub
@@ -3629,9 +3660,7 @@ class AttendanceApp {
 
     this._otaChecking = true;
     try {
-      const res = await fetch(`${this.apiBase}/ota/www-manifest.json`, {
-        headers: { 'ngrok-skip-browser-warning': 'true' }
-      });
+      const res = await fetch(`${this.apiBase}/ota/www-manifest.json`);
       if (!res.ok) return;
       const manifest = await res.json();
       if (!manifest || !manifest.webVersion) return;
