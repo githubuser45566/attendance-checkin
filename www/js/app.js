@@ -1,7 +1,7 @@
 // Smart Attendance Native App Controller v1.1.3 (Stitch Waste Water-Drop Brand Icon)
 
 const APP_VERSION = '1.1.3';
-const APP_WEB_VERSION = '1.1.3.0';
+const APP_WEB_VERSION = '1.1.3.1';
 const NATIVE_VERSION_CODE = 14;
 const PRIMARY_API = 'https://attendance.stitchwaste.in';
 const LOCAL_API = 'http://192.168.1.45:5055';
@@ -1096,6 +1096,7 @@ class AttendanceApp {
           this.showDashboard();
           this.loadMyTasks();
         }
+        this.checkForUpdates();
       } else {
         errBox.innerText = data.error || 'Invalid or expired verification code.';
         errBox.style.display = 'block';
@@ -3620,6 +3621,7 @@ class AttendanceApp {
       this.syncNativeBrand('sw');
       this.initPushNotifications();
       this.showAdminDashboard();
+      this.checkForUpdates();
     } catch {
       alert('⚠️ Could not reach server for Admin 2FA verification.');
     }
@@ -3634,18 +3636,22 @@ class AttendanceApp {
 
   async checkForUpdates() {
     try {
-      const res = await fetch(`${this.apiBase}/api/app/version?current=${APP_VERSION}`);
+      const res = await fetch(`${this.apiBase}/api/app/version?current=${APP_VERSION}`, {
+        headers: this.getAuthHeaders()
+      });
       if (!res.ok) return;
       const data = await res.json();
       if (data && data.hasUpdate && this.isNewerVersion(data.latestVersion, APP_VERSION)) {
-        const directUrl = `${this.apiBase}/downloads/attendance-latest.apk`;
+        const directUrl = data.fallbackApkUrl || `${this.apiBase}/downloads/attendance-latest.apk`;
         const isPrivateGitHub = data.apkDownloadUrl && data.apkDownloadUrl.includes('github.com/githubuser45566/attendance-checkin');
         const serverUrl = data.apkDownloadUrl && !isPrivateGitHub
           ? data.apkDownloadUrl
           : directUrl;
         this.latestApkUrl = serverUrl;
-        document.getElementById('update-modal-title').innerText = `New Update v${data.latestVersion} Available!`;
-        document.getElementById('update-modal-notes').innerText = 'A new version of Smart Attendance is available with performance and stability improvements.';
+        document.getElementById('update-modal-title').innerText = data.channel === 'internal'
+          ? `Internal Test Update v${data.latestVersion} Available!`
+          : `New Update v${data.latestVersion} Available!`;
+        document.getElementById('update-modal-notes').innerText = data.releaseNotes || 'A new version of Smart Attendance is available with performance and stability improvements.';
         document.getElementById('update-version-tag').innerText = `Version: v${data.latestVersion}`;
         document.getElementById('update-progress-wrap').style.display = 'none';
         document.getElementById('update-error-box').style.display = 'none';
@@ -3663,7 +3669,9 @@ class AttendanceApp {
 
     this._otaChecking = true;
     try {
-      const res = await fetch(`${this.apiBase}/ota/www-manifest.json`);
+      const res = await fetch(`${this.apiBase}/ota/www-manifest.json`, {
+        headers: this.getAuthHeaders()
+      });
       if (!res.ok) return;
       const manifest = await res.json();
       if (!manifest || !manifest.webVersion) return;
