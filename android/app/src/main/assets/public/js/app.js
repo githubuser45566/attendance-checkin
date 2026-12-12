@@ -1,7 +1,7 @@
 // Smart Attendance Native App Controller v1.1.1 (Release Mode + Option A Duty Status + UI Cleanup)
 
 const APP_VERSION = '1.1.1';
-const APP_WEB_VERSION = '1.1.1.4';
+const APP_WEB_VERSION = '1.1.1.5';
 const NATIVE_VERSION_CODE = 12;
 const PRIMARY_API = 'https://attendance.stitchwaste.in';
 const LOCAL_API = 'http://192.168.1.45:5055';
@@ -3637,6 +3637,7 @@ class AttendanceApp {
     const metaEl = document.getElementById('admin-close-meta');
     const dateEl = document.getElementById('admin-close-date');
     const timeEl = document.getElementById('admin-close-time');
+    const siteEl = document.getElementById('admin-close-site');
     const reasonEl = document.getElementById('admin-close-reason');
     const errEl = document.getElementById('admin-close-error');
 
@@ -3647,6 +3648,12 @@ class AttendanceApp {
     }
     if (dateEl) dateEl.value = defaultDate;
     if (timeEl) timeEl.value = defaultTime;
+    if (siteEl) {
+      const siteOpts = Object.values(SITES).map(s => `<option value="${this.escHtml(s.id)}">${this.escHtml(s.shortName || s.name)}</option>`).join('');
+      siteEl.innerHTML = `<option value="">Same as Login / Assigned Site</option>${siteOpts}`;
+      const preselect = shift.loginGeofence?.siteKey || shift.assignedSite || '';
+      siteEl.value = SITES[preselect] ? preselect : '';
+    }
     if (reasonEl) reasonEl.value = 'Admin closed (forgot punch out)';
     if (errEl) {
       errEl.style.display = 'none';
@@ -3715,6 +3722,7 @@ class AttendanceApp {
 
     const logoutDate = (document.getElementById('admin-close-date')?.value || '').trim();
     const logoutTime = (document.getElementById('admin-close-time')?.value || '').trim();
+    const logoutSiteId = (document.getElementById('admin-close-site')?.value || '').trim();
     const reason = (document.getElementById('admin-close-reason')?.value || '').trim() || 'Admin Manual Close';
     const errEl = document.getElementById('admin-close-error');
     const btn = document.getElementById('btn-submit-admin-close');
@@ -3746,6 +3754,7 @@ class AttendanceApp {
           startDate: shift.startDate || '',
           logoutDate,
           logoutTime,
+          logoutSiteId,
           reason
         })
       });
