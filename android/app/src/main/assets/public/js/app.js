@@ -1,7 +1,7 @@
 // Smart Attendance Native App Controller v1.1.1 (Release Mode + Option A Duty Status + UI Cleanup)
 
 const APP_VERSION = '1.1.1';
-const APP_WEB_VERSION = '1.1.1.3';
+const APP_WEB_VERSION = '1.1.1.4';
 const NATIVE_VERSION_CODE = 12;
 const PRIMARY_API = 'https://attendance.stitchwaste.in';
 const LOCAL_API = 'http://192.168.1.45:5055';
@@ -17,7 +17,6 @@ let SITES = {
   NPCL_KP2: { id: 'NPCL_KP2', name: 'NPCL KP-2, Greater Noida', shortName: 'NPCL KP-2', lat: 28.4601248, lng: 77.4924289, radiusMeters: 250 },
   NPCL_KP3: { id: 'NPCL_KP3', name: 'NPCL KP-3, Greater Noida', shortName: 'NPCL KP-3', lat: 28.4775046, lng: 77.4858642, radiusMeters: 250 },
   NPCL_Sigma4: { id: 'NPCL_Sigma4', name: 'NPCL Sigma-4, Greater Noida', shortName: 'NPCL Sigma-4', lat: 28.4525252, lng: 77.5600518, radiusMeters: 250 },
-  NPCL_Dadha: { id: 'NPCL_Dadha', name: 'NPCL Dadha / Kasna', shortName: 'NPCL Dadha', lat: 28.4525252, lng: 77.5600518, radiusMeters: 250 },
   NPCL_Surajpur: { id: 'NPCL_Surajpur', name: 'NPCL Surajpur Substation', shortName: 'NPCL Surajpur', lat: 28.504950, lng: 77.461210, radiusMeters: 250 }
 };
 
@@ -252,6 +251,7 @@ class AttendanceApp {
   handleHardwareBack(capApp) {
     const modalClosers = [
       ['modal-action-confirm', () => this.closeConfirmModal()],
+      ['modal-admin-close-shift', () => this.closeAdminShiftModal()],
       ['modal-warning', () => this.closeModal()],
       ['modal-break', () => this.closeBreakModal()],
       ['modal-emp-task-update', () => this.closeEmployeeTaskModal()],
@@ -784,6 +784,9 @@ class AttendanceApp {
 
     const todayEl = document.getElementById('admin-muster-today');
     const monthlyEl = document.getElementById('admin-muster-monthly');
+    const missedCard = document.getElementById('admin-muster-missed-card');
+    const missedEl = document.getElementById('admin-muster-missed');
+    const missedCountEl = document.getElementById('admin-muster-missed-count');
     try {
       const res = await fetch(`${this.apiBase}/api/admin/muster?month=${encodeURIComponent(month)}`, {
         headers: this.getAuthHeaders()
@@ -796,6 +799,35 @@ class AttendanceApp {
 
       const active = data.today?.active || [];
       const done = data.today?.completed || [];
+      const missed = data.missedLogouts || [];
+      this._adminClosableShifts = [];
+
+      if (missedCard && missedEl) {
+        if (missed.length > 0) {
+          missedCard.style.display = 'block';
+          if (missedCountEl) missedCountEl.innerText = String(missed.length);
+          missedEl.innerHTML = `<div style="display:flex;flex-direction:column;gap:6px;">${missed.map(s => {
+            const idx = this._adminClosableShifts.push(s) - 1;
+            const siteLabel = s.loginGeofence?.siteName ? ` @ ${this.escHtml(s.loginGeofence.siteName)}` : '';
+            return `
+              <div class="timeline-item" style="border-left: 3px solid #D97706;">
+                <div class="timeline-head">
+                  <strong>⚠️ ${this.escHtml(s.name)}</strong>
+                  <span>${this.escHtml(s.startDate || '')} • In: ${this.escHtml((s.loginTime || '').slice(0, 5))}</span>
+                </div>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px;">
+                  <div style="font-size: 11px; color: var(--text-muted);">${this.escHtml(s.status || 'Missing Logout')}${siteLabel}</div>
+                  <button type="button" class="btn-admin-action" onclick="app.openAdminCloseShiftModal(${idx})" style="padding: 4px 9px; font-size: 11px; background: #FEF3C7; color: #92400E; border: 1px solid #FDE68A; white-space: nowrap;">🕒 Close with Time</button>
+                </div>
+              </div>
+            `;
+          }).join('')}</div>`;
+        } else {
+          missedCard.style.display = 'none';
+          missedEl.innerHTML = '';
+        }
+      }
+
       if (!active.length && !done.length) {
         todayEl.innerHTML = '<p style="color: var(--text-muted); font-size: 13px; text-align: center;">No punches recorded today yet.</p>';
       } else {
@@ -806,10 +838,16 @@ class AttendanceApp {
             ? ` • ☕ On ${this.escHtml(s.activeBreak.typeLabel || 'Break')} since ${this.escHtml(s.activeBreak.startTime || '')}`
             : (s.totalBreakMinutes ? ` • Breaks: ${s.totalBreakMinutes}m` : '');
           const lateBadge = s.shiftTiming?.isLate ? ` • ⏰ Late +${s.shiftTiming.lateMinutes}m` : '';
+          const closeIdx = this._adminClosableShifts.push(s) - 1;
+          const closeBtn = `<button type="button" class="btn-admin-action" onclick="app.openAdminCloseShiftModal(${closeIdx})" style="padding: 4px 9px; font-size: 11px; background: #ECFDF5; color: #047857; border: 1px solid #A7F3D0; white-space: nowrap;">🕒 Close Shift</button>`;
 
           let siteCheckBlock = '';
           if (isAdminCard) {
-            siteCheckBlock = `<div style="font-size: 11px; color: #64748B; margin-top: 4px;">👑 Management (Site tracking disabled)</div>`;
+            siteCheckBlock = `
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; padding-top: 5px; border-top: 1px dashed #E2E8F0;">
+                <div style="font-size: 11px; color: #64748B;">👑 Management (Site tracking disabled)</div>
+                ${closeBtn}
+              </div>`;
           } else {
             const sc = s.lastSiteCheck;
             let statusHtml = `<span style="color: var(--text-muted);">Site check: Not checked yet</span>`;
@@ -829,9 +867,9 @@ class AttendanceApp {
               ? `<button type="button" class="btn-admin-action" onclick="app.pingEmployeeSite('${this.escHtml(empPhone)}', this)" style="padding: 4px 9px; font-size: 11px; background: #EFF6FF; color: #1D4ED8; border: 1px solid #BFDBFE; white-space: nowrap;">📍 Check Live Site</button>`
               : '';
             siteCheckBlock = `
-              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; padding-top: 5px; border-top: 1px dashed #E2E8F0;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; padding-top: 5px; border-top: 1px dashed #E2E8F0; flex-wrap: wrap;">
                 <div style="font-size: 11px; line-height: 1.35;">${statusHtml}</div>
-                ${pingBtn}
+                <div style="display: flex; gap: 6px; align-items: center;">${pingBtn}${closeBtn}</div>
               </div>`;
           }
 
@@ -3019,7 +3057,11 @@ class AttendanceApp {
   // --- PUNCH & OFFLINE RETRY QUEUE ---
   requestPunch(action) {
     if (!this.isInsideGeofence) {
-      alert('You must be within the authorized workplace site boundary to punch attendance!');
+      if (action === 'LOGOUT' && this.activeShift) {
+        alert('You are outside the workplace boundary! If you forgot to punch out before leaving, ask your Admin/Supervisor in person to close your shift.');
+      } else {
+        alert('You must be within the authorized workplace site boundary to punch attendance!');
+      }
       return;
     }
     if (action === 'LOGIN') {
@@ -3568,6 +3610,173 @@ class AttendanceApp {
     }
 
     window.open(url, '_system') || (window.location.href = url);
+  }
+
+  // --- ADMIN-ONLY SHIFT CLOSURE WITH CUSTOM DATE & TIME ---
+  openAdminCloseShiftModal(idx) {
+    if (!this.isCurrentUserAdmin()) {
+      alert('Only Admins are authorized to close employee shifts.');
+      return;
+    }
+    const shift = (this._adminClosableShifts || [])[idx];
+    if (!shift) return;
+    this._closingShiftTarget = shift;
+
+    const istNow = new Date(Date.now() + 5.5 * 3600 * 1000);
+    const istToday = istNow.toISOString().slice(0, 10);
+    const istTime = istNow.toISOString().slice(11, 16);
+    const loginHm = (shift.loginTime || '09:00').slice(0, 5);
+    const defaultTime = /^\d{2}:\d{2}$/.test(shift.scheduledEnd || '') ? shift.scheduledEnd : istTime;
+    let defaultDate = shift.startDate || istToday;
+    if (/^\d{2}:\d{2}$/.test(defaultTime) && /^\d{2}:\d{2}$/.test(loginHm) && defaultTime < loginHm) {
+      const dt = new Date(`${defaultDate}T00:00:00Z`);
+      dt.setUTCDate(dt.getUTCDate() + 1);
+      defaultDate = dt.toISOString().slice(0, 10);
+    }
+
+    const metaEl = document.getElementById('admin-close-meta');
+    const dateEl = document.getElementById('admin-close-date');
+    const timeEl = document.getElementById('admin-close-time');
+    const reasonEl = document.getElementById('admin-close-reason');
+    const errEl = document.getElementById('admin-close-error');
+
+    if (metaEl) {
+      const site = shift.loginGeofence?.siteName ? ` @ ${shift.loginGeofence.siteName}` : '';
+      const sched = shift.scheduledEnd ? ` • Scheduled End: ${shift.scheduledEnd}` : '';
+      metaEl.innerHTML = `<strong>${this.escHtml(shift.name || shift.phone || 'Employee')}</strong>${this.escHtml(site)}<br>Login: <strong>${this.escHtml(shift.startDate || istToday)} ${this.escHtml(loginHm)}</strong>${this.escHtml(sched)}`;
+    }
+    if (dateEl) dateEl.value = defaultDate;
+    if (timeEl) timeEl.value = defaultTime;
+    if (reasonEl) reasonEl.value = 'Admin closed (forgot punch out)';
+    if (errEl) {
+      errEl.style.display = 'none';
+      errEl.innerText = '';
+    }
+
+    this.updateAdminClosePreview();
+    const modal = document.getElementById('modal-admin-close-shift');
+    if (modal) modal.style.display = 'flex';
+  }
+
+  updateAdminClosePreview() {
+    const previewEl = document.getElementById('admin-close-preview');
+    const errEl = document.getElementById('admin-close-error');
+    const shift = this._closingShiftTarget;
+    if (!previewEl || !shift) return;
+
+    const logoutDate = document.getElementById('admin-close-date')?.value || '';
+    const logoutTime = document.getElementById('admin-close-time')?.value || '';
+    const loginDate = shift.startDate || logoutDate;
+    const loginTime = (shift.loginTime || '00:00').slice(0, 5);
+
+    if (!logoutDate || !logoutTime) {
+      previewEl.innerText = 'Select logout date and time.';
+      return;
+    }
+
+    const t1 = Date.parse(`${loginDate}T${loginTime}:00+05:30`);
+    const t2 = Date.parse(`${logoutDate}T${logoutTime}:00+05:30`);
+    if (isNaN(t1) || isNaN(t2) || t2 < t1) {
+      previewEl.style.background = '#FEF2F2';
+      previewEl.style.color = '#B91C1C';
+      previewEl.style.borderColor = '#FECACA';
+      previewEl.innerText = '⚠️ Logout date/time cannot be earlier than login time.';
+      return;
+    }
+
+    const mins = Math.round((t2 - t1) / 60000);
+    const hrs = Math.floor(mins / 60);
+    const rem = mins % 60;
+    let tier = 'Full Day (8h+)';
+    if (mins < 240) tier = 'No Pay (<4h)';
+    else if (mins < 420) tier = 'Half Day (4h–7h)';
+    else if (mins < 480) tier = 'Short Shift (<8h)';
+
+    previewEl.style.background = '#EFF6FF';
+    previewEl.style.color = '#1E40AF';
+    previewEl.style.borderColor = '#BFDBFE';
+    previewEl.innerText = `⏱️ Duration: ${hrs}h ${rem}m • ${tier}`;
+    if (errEl) errEl.style.display = 'none';
+  }
+
+  closeAdminShiftModal() {
+    const modal = document.getElementById('modal-admin-close-shift');
+    if (modal) modal.style.display = 'none';
+    this._closingShiftTarget = null;
+  }
+
+  async submitAdminCloseShift() {
+    if (!this.isCurrentUserAdmin()) {
+      alert('Unauthorized: Admin access required.');
+      return;
+    }
+    const shift = this._closingShiftTarget;
+    if (!shift) return;
+
+    const logoutDate = (document.getElementById('admin-close-date')?.value || '').trim();
+    const logoutTime = (document.getElementById('admin-close-time')?.value || '').trim();
+    const reason = (document.getElementById('admin-close-reason')?.value || '').trim() || 'Admin Manual Close';
+    const errEl = document.getElementById('admin-close-error');
+    const btn = document.getElementById('btn-submit-admin-close');
+
+    if (!logoutDate || !logoutTime) {
+      if (errEl) {
+        errEl.innerText = 'Please select both logout date and time.';
+        errEl.style.display = 'block';
+      }
+      return;
+    }
+
+    if (btn) {
+      btn.disabled = true;
+      btn.innerText = '⏳ Closing Shift...';
+    }
+    if (errEl) errEl.style.display = 'none';
+
+    try {
+      const res = await fetch(`${this.apiBase}/api/admin/shifts/close`, {
+        method: 'POST',
+        headers: {
+          ...this.getAuthHeaders(),
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          workerName: shift.name,
+          phone: shift.phone || '',
+          startDate: shift.startDate || '',
+          logoutDate,
+          logoutTime,
+          reason
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        if (errEl) {
+          errEl.innerText = data.error || 'Failed to close shift.';
+          errEl.style.display = 'block';
+        }
+        return;
+      }
+
+      const closed = data.shift || {};
+      this.closeAdminShiftModal();
+      this.showPushToast(
+        'Shift Closed',
+        `${closed.name || shift.name} closed at ${(closed.logoutTime || logoutTime).slice(0, 5)} (${closed.durationStr || 'Done'})`,
+        {}
+      );
+      await this.loadAdminMuster();
+    } catch {
+      if (errEl) {
+        errEl.innerText = 'Network error. Please verify server connection and retry.';
+        errEl.style.display = 'block';
+      }
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerText = '✅ Confirm Close Shift';
+      }
+    }
   }
 }
 
