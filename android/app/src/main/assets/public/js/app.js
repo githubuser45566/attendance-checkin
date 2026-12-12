@@ -1,11 +1,11 @@
 // Smart Attendance Native App Controller v1.1.1 (Release Mode + Option A Duty Status + UI Cleanup)
 
 const APP_VERSION = '1.1.1';
-const APP_WEB_VERSION = '1.1.1.2';
+const APP_WEB_VERSION = '1.1.1.3';
 const NATIVE_VERSION_CODE = 12;
 const PRIMARY_API = 'https://attendance.stitchwaste.in';
-const FALLBACK_API = 'https://upbeat-greedily-rewire.ngrok-free.dev';
 const LOCAL_API = 'http://192.168.1.45:5055';
+const FALLBACK_API = LOCAL_API;
 const ADMIN_PHONES = ['9334057028', '9958360040'];
 
 // Default Workplace Sites Registry (dynamically synced from GET /api/config/sites)
@@ -65,6 +65,7 @@ class AttendanceApp {
     this._activeDetailImgUrl = null;
     this.selectedAdminShiftDates = [];
     this._otaChecking = false;
+    this._punchInFlight = false;
     this.fcmToken = null;
     this._pushListenersAttached = false;
     this._pushToastTimer = null;
@@ -141,9 +142,11 @@ class AttendanceApp {
     this.checkForUpdates();
     this.registerAppLifecycleHooks();
     this.startTaskPolling();
-    window.addEventListener('online', () => {
+    window.addEventListener('online', async () => {
+      await this.resolveApiServer();
       this.syncOfflineQueues();
       this.flushDiagLogs();
+      this.checkOtaWebUpdate();
     });
     if (this.currentEmployee && this.sessionToken) {
       setTimeout(() => this.flushDiagLogs(), 1500);
@@ -241,8 +244,46 @@ class AttendanceApp {
             }
           }
         });
+        capApp.addListener('backButton', () => this.handleHardwareBack(capApp));
       }
     } catch {}
+  }
+
+  handleHardwareBack(capApp) {
+    const modalClosers = [
+      ['modal-action-confirm', () => this.closeConfirmModal()],
+      ['modal-warning', () => this.closeModal()],
+      ['modal-break', () => this.closeBreakModal()],
+      ['modal-emp-task-update', () => this.closeEmployeeTaskModal()],
+      ['modal-task-detail', () => this.closeTaskDetailModal()],
+      ['modal-assign-task', () => this.closeAssignTaskModal()],
+      ['modal-add-employee', () => this.closeAddEmployeeModal()],
+      ['modal-change-pin', () => this.closeChangePinModal()],
+      ['modal-client-logs', () => this.closeClientLogsModal()],
+      ['modal-settings', () => this.closeSettings()],
+      ['modal-admin', () => this.closeAdminModal()],
+      ['modal-update', () => this.closeUpdateModal()]
+    ];
+    for (const [id, closeFn] of modalClosers) {
+      const el = document.getElementById(id);
+      if (el && el.style.display !== 'none' && el.style.display !== '') {
+        closeFn();
+        return;
+      }
+    }
+    const dash = document.getElementById('screen-dashboard');
+    if (dash && dash.style.display !== 'none' && this.empTab !== 'attendance') {
+      this.switchEmployeeTab('attendance');
+      return;
+    }
+    const adminDash = document.getElementById('screen-admin-dashboard');
+    if (adminDash && adminDash.style.display !== 'none' && this.adminTab !== 'roster') {
+      this.switchAdminTab('roster');
+      return;
+    }
+    if (capApp && typeof capApp.minimizeApp === 'function') {
+      capApp.minimizeApp();
+    }
   }
 
   startTaskPolling() {
@@ -514,7 +555,6 @@ class AttendanceApp {
   async resolveApiServer() {
     for (const [label, baseUrl, timeoutMs] of [
       ['Cloudflare Edge API', PRIMARY_API, 2500],
-      ['Ngrok Fallback API', FALLBACK_API, 2500],
       ['Office LAN API', LOCAL_API, 1500]
     ]) {
       try {
@@ -2184,7 +2224,7 @@ class AttendanceApp {
       badge.className = 'geofence-badge badge-warning';
       badge.innerText = '⏳ ACQUIRING GPS FIX';
     }
-    if (desc) desc.innerText = 'Querying hardware GPS satellites...';
+    if (desc) desc.innerText = 'लोकेशन मिल रही है… / Finding your GPS location…';
 
     if (!navigator.geolocation) {
       if (badge) {
@@ -2194,25 +2234,55 @@ class AttendanceApp {
       return;
     }
 
-    navigator.geolocation.getCurrentPosition(
-      pos => {
-        this.userCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy) };
-        this.evaluateGeofence();
-        if (this.activeEmpTaskId) {
-          const t = this.cachedMyTasks.find(x => x.id === this.activeEmpTaskId);
-          if (t) this.updateModalTaskGpsPreview(t);
-        }
-      },
-      () => {
+    const onSuccess = pos => {
+      this.userCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy) };
+      this.evaluateGeofence();
+      if (this.activeEmpTaskId) {
+        const t = this.cachedMyTasks.find(x => x.id === this.activeEmpTaskId);
+        if (t) this.updateModalTaskGpsPreview(t);
+      }
+    };
+
+    const onFailure = (err) => {
+      const code = Number(err?.code || 0);
+      if (code === 1) {
         if (badge) {
           badge.className = 'geofence-badge badge-danger';
           badge.innerText = '❌ GPS PERMISSION DENIED';
         }
-        if (desc) desc.innerText = 'Enable precise location permission in settings.';
-        this.isInsideGeofence = false;
-        this.updateButtonStates();
+        if (desc) desc.innerText = 'Location permission denied. Enable Precise Location in App Settings.';
+      } else if (code === 2) {
+        if (badge) {
+          badge.className = 'geofence-badge badge-danger';
+          badge.innerText = '❌ GPS TURNED OFF';
+        }
+        if (desc) desc.innerText = 'Phone Location (GPS) is off. Turn on Location and tap Refresh.';
+      } else {
+        if (badge) {
+          badge.className = 'geofence-badge badge-warning';
+          badge.innerText = '⚠️ GPS SIGNAL WEAK';
+        }
+        if (desc) desc.innerText = 'GPS timed out indoors. Step near a window or open area and tap Refresh.';
+      }
+      this.isInsideGeofence = false;
+      this.updateButtonStates();
+    };
+
+    navigator.geolocation.getCurrentPosition(
+      onSuccess,
+      err => {
+        if (Number(err?.code || 0) === 3) {
+          if (desc) desc.innerText = 'GPS slow indoors — trying network location…';
+          navigator.geolocation.getCurrentPosition(
+            onSuccess,
+            onFailure,
+            { enableHighAccuracy: false, timeout: 8000, maximumAge: 15000 }
+          );
+          return;
+        }
+        onFailure(err);
       },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 5000 }
     );
   }
 
@@ -2236,17 +2306,18 @@ class AttendanceApp {
     const allowedRadius = nearestSite ? nearestSite.radiusMeters : 150;
     this.isInsideGeofence = minDistance <= allowedRadius;
     const distStr = minDistance >= 1000 ? `${(minDistance / 1000).toFixed(2)} km` : `${minDistance}m`;
+    const accStr = this.userCoords.acc ? `, GPS ±${this.userCoords.acc}m` : '';
 
     if (this.isInsideGeofence) {
       badge.className = 'geofence-badge badge-success';
       badge.innerText = '🟢 PLANT BOUNDARY VERIFIED';
       if (title) title.innerText = `Verified On-Site: ${nearestSite.shortName}`;
-      if (desc) desc.innerText = `कार्यस्थल सीमा के भीतर (~${distStr} away, limit: ${allowedRadius}m).`;
+      if (desc) desc.innerText = `कार्यस्थल सीमा के भीतर (~${distStr} away, limit: ${allowedRadius}m${accStr}).`;
     } else {
       badge.className = 'geofence-badge badge-danger';
       badge.innerText = '🔴 OUTSIDE WORKPLACE AREA';
       if (title) title.innerText = `Outside: ${nearestSite ? nearestSite.shortName : 'Workplace'}`;
-      if (desc) desc.innerText = `You are ${distStr} away from site (limit ${allowedRadius}m).`;
+      if (desc) desc.innerText = `You are ${distStr} away from site (limit ${allowedRadius}m${accStr}).`;
     }
     this.updateButtonStates();
   }
@@ -3147,6 +3218,15 @@ class AttendanceApp {
   }
 
   async executePunch(action) {
+    if (this._punchInFlight) return;
+    this._punchInFlight = true;
+    const targetBtn = document.getElementById(action === 'LOGIN' ? 'btn-punch-in' : 'btn-punch-out');
+    const origBtnHtml = targetBtn ? targetBtn.innerHTML : '';
+    if (targetBtn) {
+      targetBtn.disabled = true;
+      targetBtn.innerHTML = `<span class="btn-icon">⏳</span><span class="btn-text">${action === 'LOGIN' ? 'SAVING PUNCH IN...' : 'SAVING PUNCH OUT...'}</span>`;
+    }
+
     const payload = {
       clientEventId: 'PUNCH_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
       offlineSync: false,
@@ -3161,19 +3241,40 @@ class AttendanceApp {
       timestamp: new Date().toISOString()
     };
 
+    const tryPunchPost = async (baseUrl, timeoutMs) => {
+      const controller = new AbortController();
+      const id = setTimeout(() => controller.abort(new Error('Network request timed out')), timeoutMs);
+      try {
+        return await fetch(`${baseUrl}/api/attendance/punch`, {
+          method: 'POST',
+          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify(payload),
+          signal: controller.signal
+        });
+      } finally {
+        clearTimeout(id);
+      }
+    };
+
     let serverSuccess = false;
     let punchResponse = null;
     try {
-      const controller = new AbortController();
-      const id = setTimeout(() => controller.abort(), 5000);
-      const response = await fetch(`${this.apiBase}/api/attendance/punch`, {
-        method: 'POST',
-        headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify(payload),
-        signal: controller.signal
-      });
-      clearTimeout(id);
+      let response;
+      try {
+        response = await tryPunchPost(this.apiBase, 12000);
+      } catch (firstErr) {
+        const altBase = this.apiBase === PRIMARY_API ? LOCAL_API : PRIMARY_API;
+        try {
+          response = await tryPunchPost(altBase, 4000);
+          if (response) this.apiBase = altBase;
+        } catch {
+          throw firstErr;
+        }
+      }
       if (response.status === 401) {
+        this._punchInFlight = false;
+        if (targetBtn) targetBtn.innerHTML = origBtnHtml;
+        this.updateButtonStates();
         this.handleUnauthorized();
         return;
       }
@@ -3183,6 +3284,9 @@ class AttendanceApp {
       }
     } catch (err) {
       this.logDiag('warn', 'PUNCH_OFFLINE', `${action} queued offline: ${err?.message || 'network timeout'}`);
+    } finally {
+      this._punchInFlight = false;
+      if (targetBtn) targetBtn.innerHTML = origBtnHtml;
     }
 
     if (!serverSuccess) {
@@ -3362,15 +3466,23 @@ class AttendanceApp {
       if (!manifest || !manifest.webVersion) return;
       if (!this.isNewerVersion(manifest.webVersion, APP_WEB_VERSION)) return;
       if (Number(manifest.minNativeVersionCode || 0) > NATIVE_VERSION_CODE) return;
-      if (localStorage.getItem('app_failed_ota_version') === manifest.webVersion) return;
+      const failKey = `app_ota_fail_count:${manifest.webVersion}`;
+      const failCount = parseInt(localStorage.getItem(failKey) || '0', 10) || 0;
+      if (failCount >= 3) return;
 
       const bundleUrl = manifest.bundleUrl || `${this.apiBase}/ota/www-bundle.zip`;
       this.logDiag('info', 'OTA_WEB', `Applying web update ${APP_WEB_VERSION} -> ${manifest.webVersion}`);
-      await updater.installWebBundle({
-        url: bundleUrl,
-        version: manifest.webVersion,
-        sha256: manifest.sha256 || ''
-      });
+      try {
+        await updater.installWebBundle({
+          url: bundleUrl,
+          version: manifest.webVersion,
+          sha256: manifest.sha256 || ''
+        });
+        localStorage.removeItem(failKey);
+      } catch (otaErr) {
+        localStorage.setItem(failKey, String(failCount + 1));
+        throw otaErr;
+      }
     } catch (err) {
       this.logDiag('warn', 'OTA_WEB', err?.message || 'OTA check skipped');
     } finally {
