@@ -1,8 +1,8 @@
-// Smart Attendance Native App Controller v1.1.2 (Dynamic SW/SIC Branding + Cleanup)
+// Smart Attendance Native App Controller v1.1.3 (Stitch Waste Water-Drop Brand Icon)
 
-const APP_VERSION = '1.1.2';
-const APP_WEB_VERSION = '1.1.2.0';
-const NATIVE_VERSION_CODE = 13;
+const APP_VERSION = '1.1.3';
+const APP_WEB_VERSION = '1.1.3.0';
+const NATIVE_VERSION_CODE = 14;
 const PRIMARY_API = 'https://attendance.stitchwaste.in';
 const LOCAL_API = 'http://192.168.1.45:5055';
 const FALLBACK_API = LOCAL_API;
@@ -680,7 +680,10 @@ class AttendanceApp {
     try {
       const plugin = window.Capacitor?.Plugins?.AppBranding;
       if (plugin && typeof plugin.setBrand === 'function') {
-        await plugin.setBrand({ company: brand });
+        const res = await plugin.setBrand({ company: brand });
+        if (res && res.changed) {
+          this.logDiag('info', 'BRANDING', `Launcher brand switched to ${brand}`);
+        }
       }
     } catch {}
   }
