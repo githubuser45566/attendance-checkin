@@ -477,18 +477,36 @@
         </div>
       </div>
 
-      <!-- Employee Tab 1B: Personal Shifts & Approved Off -->
+      <!-- Employee Tab 1B: Personal Shifts, Approved Off & Past History -->
       <div id="emp-tab-shifts" style="display: none; flex-direction: column; gap: 12px;">
         <div class="card" style="padding: 14px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px;">
-            <strong style="font-size: 14px;">🗓️ My Shifts &amp; Approved Off</strong>
-            <button type="button" class="btn-admin-action" onclick="app.loadShiftBoard()">🔄 Refresh</button>
+          <div class="filter-pills" id="emp-shifts-subtabs" style="margin-bottom: 12px;">
+            <button type="button" class="filter-pill active" id="emp-shifts-btn-upcoming" onclick="app.switchEmployeeShiftsSubtab('upcoming')">🗓️ Upcoming Schedule</button>
+            <button type="button" class="filter-pill" id="emp-shifts-btn-history" onclick="app.switchEmployeeShiftsSubtab('history')">📜 Past Shifts</button>
           </div>
-          <div id="emp-my-shift-banner" style="background: #EFF6FF; border: 1px solid #BFDBFE; color: #1E3A8A; border-radius: 10px; padding: 10px 12px; font-size: 12px; font-weight: 700; margin-bottom: 10px;">
-            Loading today's shift...
+
+          <div id="emp-shifts-upcoming-panel">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px;">
+              <strong style="font-size: 14px;">🗓️ My Shifts &amp; Approved Off</strong>
+              <button type="button" class="btn-admin-action" onclick="app.loadShiftBoard()">🔄 Refresh</button>
+            </div>
+            <div id="emp-my-shift-banner" style="background: #EFF6FF; border: 1px solid #BFDBFE; color: #1E3A8A; border-radius: 10px; padding: 10px 12px; font-size: 12px; font-weight: 700; margin-bottom: 10px;">
+              Loading today's shift...
+            </div>
+            <div id="emp-shift-board-list">
+              <p style="text-align: center; color: var(--text-muted); font-size: 13px; padding: 12px 0;">Loading your schedule...</p>
+            </div>
           </div>
-          <div id="emp-shift-board-list">
-            <p style="text-align: center; color: var(--text-muted); font-size: 13px; padding: 12px 0;">Loading your schedule...</p>
+
+          <div id="emp-shifts-history-panel" style="display: none;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px;">
+              <input type="month" id="emp-history-month" class="form-input" onchange="app.loadMyShiftHistory()" style="flex: 1; padding: 8px 10px; font-size: 13px; height: 40px;">
+              <button type="button" class="btn-admin-action" onclick="app.loadMyShiftHistory()" style="height: 40px; padding: 0 12px;">🔄 Refresh</button>
+            </div>
+            <div id="emp-history-summary" class="task-chips" style="margin-bottom: 10px;"></div>
+            <div id="emp-history-list">
+              <p style="text-align: center; color: var(--text-muted); font-size: 13px; padding: 12px 0;">Loading past shifts...</p>
+            </div>
           </div>
         </div>
       </div>

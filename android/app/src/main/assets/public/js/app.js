@@ -1,7 +1,7 @@
 // Smart Attendance Native App Controller v1.1.1 (Release Mode + Option A Duty Status + UI Cleanup)
 
 const APP_VERSION = '1.1.1';
-const APP_WEB_VERSION = '1.1.1.5';
+const APP_WEB_VERSION = '1.1.1.6';
 const NATIVE_VERSION_CODE = 12;
 const PRIMARY_API = 'https://attendance.stitchwaste.in';
 const LOCAL_API = 'http://192.168.1.45:5055';
@@ -935,7 +935,11 @@ class AttendanceApp {
     if (tab === 'tasks') {
       this.loadMyTasks();
     } else if (tab === 'shifts') {
-      this.loadShiftBoard();
+      if (this.empShiftsSubtab === 'history') {
+        this.loadMyShiftHistory();
+      } else {
+        this.loadShiftBoard();
+      }
     }
   }
 
@@ -2807,6 +2811,131 @@ class AttendanceApp {
       }
     } catch {
       if (listEl) listEl.innerHTML = '<p style="color: var(--danger); font-size: 13px; text-align: center;">Failed to load your schedule.</p>';
+    }
+  }
+
+  switchEmployeeShiftsSubtab(mode = 'upcoming') {
+    this.empShiftsSubtab = mode === 'history' ? 'history' : 'upcoming';
+    const upPanel = document.getElementById('emp-shifts-upcoming-panel');
+    const histPanel = document.getElementById('emp-shifts-history-panel');
+    const upBtn = document.getElementById('emp-shifts-btn-upcoming');
+    const histBtn = document.getElementById('emp-shifts-btn-history');
+    if (upPanel) upPanel.style.display = this.empShiftsSubtab === 'upcoming' ? 'block' : 'none';
+    if (histPanel) histPanel.style.display = this.empShiftsSubtab === 'history' ? 'block' : 'none';
+    if (upBtn) upBtn.classList.toggle('active', this.empShiftsSubtab === 'upcoming');
+    if (histBtn) histBtn.classList.toggle('active', this.empShiftsSubtab === 'history');
+
+    if (this.empShiftsSubtab === 'history') {
+      this.loadMyShiftHistory();
+    } else {
+      this.loadShiftBoard();
+    }
+  }
+
+  async loadMyShiftHistory() {
+    const monthEl = document.getElementById('emp-history-month');
+    const summaryEl = document.getElementById('emp-history-summary');
+    const listEl = document.getElementById('emp-history-list');
+    const istMonth = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 7);
+    if (monthEl && !monthEl.value) monthEl.value = istMonth;
+    const month = monthEl?.value || istMonth;
+    const cacheKey = `app_my_shifts_${month}`;
+
+    try {
+      const res = await fetch(`${this.apiBase}/api/attendance/my-shifts?month=${encodeURIComponent(month)}`, {
+        headers: this.getAuthHeaders()
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      try { localStorage.setItem(cacheKey, JSON.stringify(data)); } catch {}
+      this.renderMyShiftHistory(data, summaryEl, listEl);
+    } catch {
+      let cached = null;
+      try {
+        const raw = localStorage.getItem(cacheKey);
+        if (raw) cached = JSON.parse(raw);
+      } catch {}
+      if (cached) {
+        this.renderMyShiftHistory(cached, summaryEl, listEl, true);
+      } else if (listEl) {
+        listEl.innerHTML = '<p style="color: var(--danger); font-size: 13px; text-align: center;">Failed to load past shifts. Check connection.</p>';
+      }
+    }
+  }
+
+  renderMyShiftHistory(data, summaryEl, listEl, isOffline = false) {
+    const sum = data?.summary || {};
+    if (summaryEl) {
+      summaryEl.innerHTML = `
+        <span class="chip status-completed">Full: ${Number(sum.fullDays || 0)}</span>
+        <span class="chip status-pending">Half: ${Number(sum.halfDays || 0)}</span>
+        <span class="chip status-followup_needed">Short: ${Number(sum.shortShifts || 0)}</span>
+        <span class="chip">⏱️ ${this.escHtml(sum.totalHoursStr || '0h 0m')}</span>
+        ${sum.totalBreakMinutes ? `<span class="chip">☕ Breaks: ${Number(sum.totalBreakMinutes)}m</span>` : ''}
+        ${isOffline ? `<span class="chip status-pending">Offline Cache</span>` : ''}
+      `;
+    }
+
+    if (!listEl) return;
+    const cards = [];
+    const active = data?.activeShift;
+    if (active) {
+      const inHm = active.loginTime ? active.loginTime.slice(0, 5) : '--:--';
+      const siteStr = active.loginSite ? ` @ ${this.escHtml(active.loginSite)}` : '';
+      const lateTag = active.shiftTiming?.isLate
+        ? `<span class="chip timing-chip-late">⏰ Late +${Number(active.shiftTiming.lateMinutes || 0)}m</span>`
+        : '';
+      cards.push(`
+        <div class="timeline-item" style="border-left: 3px solid #059669;">
+          <div class="timeline-head">
+            <strong>🟢 ${this.escHtml(active.startDate || '')} (On Duty)</strong>
+            <span>In: ${this.escHtml(inHm)}</span>
+          </div>
+          <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Currently active${siteStr}</div>
+          ${lateTag ? `<div class="task-chips" style="margin-top: 6px;">${lateTag}</div>` : ''}
+        </div>
+      `);
+    }
+
+    const shifts = Array.isArray(data?.shifts) ? data.shifts : [];
+    for (const s of shifts) {
+      const inHm = s.loginTime ? s.loginTime.slice(0, 5) : '--:--';
+      const outHm = s.logoutTime ? s.logoutTime.slice(0, 5) : '--:--';
+      const statusText = String(s.status || 'Completed');
+      const isMissing = statusText.startsWith('Missing');
+      const borderCol = isMissing ? '#DC2626' : (s.isFullShift ? '#059669' : '#D97706');
+      const dateLabel = s.isOvernight && s.endDate && s.endDate !== s.startDate
+        ? `${s.startDate} → ${s.endDate.slice(5)}`
+        : (s.startDate || s.endDate || '');
+      const siteParts = [];
+      if (s.loginSite) siteParts.push(`In: ${s.loginSite}`);
+      if (s.logoutSite && s.logoutSite !== s.loginSite) siteParts.push(`Out: ${s.logoutSite}`);
+      const siteLine = siteParts.length
+        ? `<div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">📍 ${this.escHtml(siteParts.join(' • '))}</div>`
+        : '';
+
+      const tags = [];
+      tags.push(`<span class="chip ${isMissing ? 'status-followup_needed' : (s.isFullShift ? 'status-completed' : 'status-pending')}">${this.escHtml(statusText)}</span>`);
+      if (s.totalBreakMinutes) tags.push(`<span class="chip">☕ ${Number(s.totalBreakMinutes)}m break</span>`);
+      if (s.shiftTiming?.isLate) tags.push(`<span class="chip timing-chip-late">⏰ Late +${Number(s.shiftTiming.lateMinutes || 0)}m</span>`);
+      if (s.shiftTiming?.isEarlyLeave) tags.push(`<span class="chip timing-chip-early">🏃 Early -${Number(s.shiftTiming.earlyLeaveMinutes || 0)}m</span>`);
+
+      cards.push(`
+        <div class="timeline-item" style="border-left: 3px solid ${borderCol};">
+          <div class="timeline-head">
+            <strong>${this.escHtml(dateLabel)}</strong>
+            <span>${this.escHtml(inHm)} – ${this.escHtml(outHm)} • <strong>${this.escHtml(s.durationStr || '0h 0m')}</strong></span>
+          </div>
+          ${siteLine}
+          <div class="task-chips" style="margin-top: 6px;">${tags.join('')}</div>
+        </div>
+      `);
+    }
+
+    if (!cards.length) {
+      listEl.innerHTML = '<p style="color: var(--text-muted); font-size: 13px; text-align: center; padding: 14px 0;">No shifts recorded for this month.</p>';
+    } else {
+      listEl.innerHTML = `<div style="display:flex;flex-direction:column;gap:8px;">${cards.join('')}</div>`;
     }
   }
 
