@@ -1,8 +1,17 @@
 // Smart Attendance Native App Controller v1.1.3 (Stitch Waste Water-Drop Brand Icon)
 
 const APP_VERSION = '1.1.4';
-const APP_WEB_VERSION = '1.1.4.1';
+const APP_WEB_VERSION = '1.1.4.2';
 const NATIVE_VERSION_CODE = 15;
+const LOCAL_RETENTION_DAYS = 61;
+const DURABLE_KEYS = [
+  'app_auth_session',
+  'app_active_shift',
+  'app_pending_events',
+  'app_pending_punches',
+  'app_pending_task_updates',
+  'app_local_shift_history'
+];
 const PRIMARY_API = 'https://attendance.stitchwaste.in';
 const LOCAL_API = 'http://192.168.1.45:5055';
 const FALLBACK_API = LOCAL_API;
@@ -80,6 +89,57 @@ class AttendanceApp {
       .replace(/'/g, '&#39;');
   }
 
+  getISTParts(date = new Date()) {
+    const shifted = new Date(date.getTime() + 5.5 * 3600 * 1000);
+    const iso = shifted.toISOString();
+    const dateStr = iso.slice(0, 10);
+    const timeStr = iso.slice(11, 19);
+    return {
+      dateStr,
+      timeStr,
+      hmStr: timeStr.slice(0, 5),
+      timestampStr: `${dateStr} ${timeStr}`
+    };
+  }
+
+  async hydrateDurableStorage() {
+    const prefs = window.Capacitor?.Plugins?.Preferences;
+    if (!prefs || typeof prefs.get !== 'function') return;
+    for (const key of DURABLE_KEYS) {
+      try {
+        const lsVal = localStorage.getItem(key);
+        const res = await prefs.get({ key });
+        const prefVal = res?.value ?? null;
+        if (lsVal === null && prefVal !== null) {
+          localStorage.setItem(key, prefVal);
+        } else if (lsVal !== null && prefVal === null) {
+          await prefs.set({ key, value: lsVal });
+        }
+      } catch {}
+    }
+  }
+
+  writeDurableKey(key, rawOrObj) {
+    const val = typeof rawOrObj === 'string' ? rawOrObj : JSON.stringify(rawOrObj);
+    try { localStorage.setItem(key, val); } catch {}
+    try {
+      const prefs = window.Capacitor?.Plugins?.Preferences;
+      if (prefs && typeof prefs.set === 'function') {
+        prefs.set({ key, value: val }).catch(() => {});
+      }
+    } catch {}
+  }
+
+  removeDurableKey(key) {
+    try { localStorage.removeItem(key); } catch {}
+    try {
+      const prefs = window.Capacitor?.Plugins?.Preferences;
+      if (prefs && typeof prefs.remove === 'function') {
+        prefs.remove({ key }).catch(() => {});
+      }
+    } catch {}
+  }
+
   getAuthHeaders(extra = {}) {
     const h = { ...extra };
     if (this.sessionToken) h.Authorization = `Bearer ${this.sessionToken}`;
@@ -88,6 +148,8 @@ class AttendanceApp {
 
   async init() {
     this.installGlobalErrorHandlers();
+    await this.hydrateDurableStorage();
+    this.migrateLegacyPendingPunches();
     await this.loadDeviceIdentity();
     this.logDiag('info', 'BOOT', `App v${APP_VERSION} started`, {
       model: this.deviceInfo?.model || '',
@@ -133,8 +195,7 @@ class AttendanceApp {
     if (this.currentEmployee && this.sessionToken) {
       this.restoreCachedTasks();
       this.updateSyncBanner();
-      this.syncOfflineQueues();
-      this.syncActiveShiftFromServer();
+      this.syncOfflineAndServerState();
       this.loadMyTasks();
       this.syncNativeSiteCheckState();
       this.initPushNotifications();
@@ -149,7 +210,7 @@ class AttendanceApp {
     this.startTaskPolling();
     window.addEventListener('online', async () => {
       await this.resolveApiServer();
-      this.syncOfflineQueues();
+      await this.syncOfflineAndServerState();
       this.flushDiagLogs();
       this.checkOtaWebUpdate();
     });
@@ -237,9 +298,8 @@ class AttendanceApp {
         capApp.addListener('appStateChange', ({ isActive }) => {
           if (isActive && this.currentEmployee && this.sessionToken) {
             this.refreshLocation();
-            this.syncActiveShiftFromServer();
+            this.syncOfflineAndServerState();
             this.syncNativeSiteCheckState();
-            this.syncOfflineQueues();
             this.flushDiagLogs();
             this.checkOtaWebUpdate();
             if (this.isCurrentUserAdmin() && document.getElementById('screen-admin-dashboard').style.display !== 'none') {
@@ -295,7 +355,7 @@ class AttendanceApp {
     if (this.taskPollInterval) clearInterval(this.taskPollInterval);
     this.taskPollInterval = setInterval(() => {
       if (!this.currentEmployee || !this.sessionToken) return;
-      this.syncOfflineQueues();
+      this.syncOfflineAndServerState();
       this.flushDiagLogs();
       const adminVisible = document.getElementById('screen-admin-dashboard').style.display !== 'none';
       if (adminVisible && this.isCurrentUserAdmin()) {
@@ -1087,11 +1147,10 @@ class AttendanceApp {
           role: isAdmin ? 'admin' : 'employee',
           token: data.token
         };
-        localStorage.setItem('app_auth_session', JSON.stringify(this.currentEmployee));
+        this.writeDurableKey('app_auth_session', this.currentEmployee);
         localStorage.setItem('app_last_company', isAdmin ? 'sw' : (this.currentEmployee.company || 'sw'));
 
-        await this.syncActiveShiftFromServer();
-        this.flushPendingPunches();
+        await this.syncOfflineAndServerState();
         await this.syncNativeSiteCheckState();
         this.initPushNotifications();
 
@@ -1120,7 +1179,7 @@ class AttendanceApp {
   }
 
   handleUnauthorized(customMsg = 'Session expired. Please log in again.') {
-    localStorage.removeItem('app_auth_session');
+    this.removeDurableKey('app_auth_session');
     this.sessionToken = null;
     this.currentEmployee = null;
     try { window.Capacitor?.Plugins?.AttendanceSiteCheck?.clearState(); } catch {}
@@ -1143,7 +1202,7 @@ class AttendanceApp {
     }
     try { window.Capacitor?.Plugins?.PushNotifications?.unregister(); } catch {}
     try { window.Capacitor?.Plugins?.AttendanceSiteCheck?.clearState(); } catch {}
-    localStorage.removeItem('app_auth_session');
+    this.removeDurableKey('app_auth_session');
     localStorage.removeItem('app_last_company');
     this.fcmToken = null;
     this.sessionToken = null;
@@ -2438,6 +2497,8 @@ class AttendanceApp {
   // --- SHIFT SYNC & DURATION ---
   async syncActiveShiftFromServer() {
     if (!this.currentEmployee) return;
+    // Never overwrite local offline active shift while unsynced attendance events remain queued
+    const pendingCount = this.getPendingAttendanceQueue().length;
     try {
       const params = new URLSearchParams({
         phone: this.currentEmployee.phone || '',
@@ -2453,14 +2514,16 @@ class AttendanceApp {
         this.renderDashboardHeader();
       }
       if (data.active && data.shift) {
+        if (pendingCount > 0) return;
         const s = data.shift;
-        const tsIso = s.timestamp ? s.timestamp.replace(' ', 'T') : `${s.startDate}T${s.loginTime}`;
-        const ms = new Date(tsIso).getTime();
+        const dStr = s.startDate || String(s.timestamp || '').slice(0, 10);
+        const tStr = s.loginTime || String(s.timestamp || '').slice(11, 19) || '00:00:00';
+        const ms = dStr ? Date.parse(`${dStr}T${tStr}+05:30`) : NaN;
         this.activeBreak = s.activeBreak || null;
         this.totalBreakMinutes = Number(s.totalBreakMinutes || 0);
         this.shiftTiming = s.shiftTiming || null;
         this.activeShift = {
-          date: s.startDate || new Date().toISOString().slice(0, 10),
+          date: dStr || this.getISTParts().dateStr,
           loginTimestamp: isNaN(ms) ? Date.now() : ms,
           loginTimeStr: (s.loginTime || '').slice(0, 5) || '--:--',
           siteName: s.loginGeofence?.siteName || this.currentEmployee.assignedSite || 'Workplace',
@@ -2468,9 +2531,9 @@ class AttendanceApp {
           totalBreakMinutes: this.totalBreakMinutes,
           shiftTiming: this.shiftTiming
         };
-        localStorage.setItem('app_active_shift', JSON.stringify(this.activeShift));
+        this.writeDurableKey('app_active_shift', this.activeShift);
         this.startDutyTimer();
-      } else if (data.active === false && this.activeShift) {
+      } else if (data.active === false && this.activeShift && pendingCount === 0) {
         this.stopDutyTimer();
       }
     } catch {}
@@ -2489,7 +2552,7 @@ class AttendanceApp {
         this.shiftTiming = shift.shiftTiming || null;
         this.startDutyTimer();
       } else {
-        localStorage.removeItem('app_active_shift');
+        this.removeDurableKey('app_active_shift');
       }
     } catch {}
     this.updateButtonStates();
@@ -2595,7 +2658,7 @@ class AttendanceApp {
     this.activeBreak = null;
     this.totalBreakMinutes = 0;
     this.shiftTiming = null;
-    localStorage.removeItem('app_active_shift');
+    this.removeDurableKey('app_active_shift');
     this.syncNativeSiteCheckState();
 
     const inactView = document.getElementById('duty-inactive-view');
@@ -2708,8 +2771,10 @@ class AttendanceApp {
   async executeBreak(action, breakType = 'lunch', note = '') {
     const errEl = document.getElementById('break-modal-error');
     if (errEl) errEl.style.display = 'none';
+    const nowDate = new Date();
+    const ist = this.getISTParts(nowDate);
     const payload = {
-      clientEventId: 'BRK_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+      clientEventId: 'BRK_' + nowDate.getTime() + '_' + Math.random().toString(36).slice(2, 7),
       action,
       breakType,
       note,
@@ -2718,21 +2783,51 @@ class AttendanceApp {
       siteId: this.activeSite?.id || this.currentEmployee?.assignedSite || 'SW_Office',
       lat: this.userCoords?.lat ?? null,
       lng: this.userCoords?.lng ?? null,
-      timestamp: new Date().toISOString()
+      timestamp: nowDate.toISOString(),
+      offlineSync: false
+    };
+
+    const applyBreakSuccess = (activeBreakObj, totalMins, synced) => {
+      this.activeBreak = activeBreakObj;
+      this.totalBreakMinutes = Number(totalMins || 0);
+      if (this.activeShift) {
+        this.activeShift.activeBreak = this.activeBreak;
+        this.activeShift.totalBreakMinutes = this.totalBreakMinutes;
+        this.writeDurableKey('app_active_shift', this.activeShift);
+      }
+      this.recordLocalBreakUpdate({
+        clientEventId: payload.clientEventId,
+        action,
+        totalBreakMinutes: this.totalBreakMinutes,
+        synced
+      });
+      this.startDutyTimer();
     };
 
     try {
-      const res = await fetch(`${this.apiBase}/api/attendance/break`, {
-        method: 'POST',
-        headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify(payload)
-      });
-      const data = await res.json();
+      let res;
+      try {
+        res = await fetch(`${this.apiBase}/api/attendance/break`, {
+          method: 'POST',
+          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify(payload)
+        });
+      } catch (firstErr) {
+        const altBase = this.apiBase === PRIMARY_API ? LOCAL_API : PRIMARY_API;
+        res = await fetch(`${altBase}/api/attendance/break`, {
+          method: 'POST',
+          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify(payload)
+        });
+        if (res) this.apiBase = altBase;
+      }
+
       if (res.status === 401) {
         this.handleUnauthorized();
         return false;
       }
-      if (!res.ok || !data.success) {
+      if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) {
+        const data = await res.json().catch(() => ({}));
         const msg = data.error || 'Break action failed.';
         this.logDiag('warn', 'BREAK_ERR', msg, { action });
         if (action === 'START_BREAK' && errEl) {
@@ -2743,21 +2838,55 @@ class AttendanceApp {
         }
         return false;
       }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
-      this.activeBreak = data.activeBreak || null;
-      this.totalBreakMinutes = Number(data.totalBreakMinutes || 0);
-      if (this.activeShift) {
-        this.activeShift.activeBreak = this.activeBreak;
-        this.activeShift.totalBreakMinutes = this.totalBreakMinutes;
-        localStorage.setItem('app_active_shift', JSON.stringify(this.activeShift));
+      const data = await res.json();
+      if (!data.success) {
+        const msg = data.error || 'Break action failed.';
+        if (action === 'START_BREAK' && errEl) {
+          errEl.innerText = `⚠️ ${msg}`;
+          errEl.style.display = 'block';
+        } else {
+          alert(`⚠️ ${msg}`);
+        }
+        return false;
       }
+
+      applyBreakSuccess(data.activeBreak || null, data.totalBreakMinutes || 0, true);
       this.logDiag('info', 'BREAK', `${action} recorded`, { breakType, totalBreakMinutes: this.totalBreakMinutes });
-      this.startDutyTimer();
       return true;
     } catch (e) {
-      this.logDiag('error', 'BREAK_NET', e?.message || 'Break network failure');
-      alert('⚠️ Server connection required to update break status.');
-      return false;
+      if (action === 'END_BREAK' && !this.isInsideGeofence) {
+        alert('⚠️ Resume Duty requires being inside your workplace GPS boundary.');
+        return false;
+      }
+      this.enqueuePendingAttendanceEvent('break', { ...payload, offlineSync: true });
+      let nextActiveBreak = null;
+      let nextTotalMins = Number(this.totalBreakMinutes || 0);
+      if (action === 'START_BREAK') {
+        const bType = breakType === 'lunch' ? 'lunch' : 'timeout';
+        nextActiveBreak = {
+          id: payload.clientEventId,
+          type: bType,
+          typeLabel: bType === 'lunch' ? 'Lunch Break' : 'Timeout',
+          note: String(note || '').trim(),
+          startTime: ist.timeStr,
+          startDate: ist.dateStr,
+          startTimestamp: ist.timestampStr
+        };
+      } else if (action === 'END_BREAK' && this.activeBreak?.startTimestamp) {
+        const d1 = String(this.activeBreak.startDate || this.activeBreak.startTimestamp.slice(0, 10));
+        const t1 = String(this.activeBreak.startTime || this.activeBreak.startTimestamp.slice(11, 19) || '00:00:00');
+        const bStartMs = Date.parse(`${d1}T${t1}+05:30`);
+        if (!isNaN(bStartMs)) {
+          nextTotalMins += Math.max(0, Math.round((nowDate.getTime() - bStartMs) / 60000));
+        }
+      }
+      applyBreakSuccess(nextActiveBreak, nextTotalMins, false);
+      this.updateSyncBanner();
+      this.logDiag('warn', 'BREAK_OFFLINE', `${action} queued offline: ${e?.message || 'blackout'}`, { breakType, totalBreakMinutes: nextTotalMins });
+      alert(`📴 ${action === 'START_BREAK' ? 'Break Started' : 'Duty Resumed'} Offline!\nSaved locally — will auto-sync automatically when server returns.`);
+      return true;
     }
   }
 
@@ -2891,11 +3020,193 @@ class AttendanceApp {
     }
   }
 
+  // --- 61-DAY LOCAL SHIFT LEDGER (Preferences + localStorage) ---
+  getLocalShiftLedger() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('app_local_shift_history') || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  saveLocalShiftLedger(rows) {
+    const cutoffDate = this.getISTParts(new Date(Date.now() - LOCAL_RETENTION_DAYS * 24 * 3600 * 1000)).dateStr;
+    const pruned = (Array.isArray(rows) ? rows : []).filter(r => {
+      const dt = r?.endDate || r?.startDate || '';
+      return !dt || dt >= cutoffDate;
+    });
+    this.writeDurableKey('app_local_shift_history', pruned);
+    return pruned;
+  }
+
+  recordLocalShiftStart({ clientEventId, siteName, timestampIso, synced }) {
+    const phone = String(this.currentEmployee?.phone || '').replace(/\D/g, '').slice(-10);
+    if (!phone) return;
+    const dt = timestampIso ? new Date(timestampIso) : new Date();
+    const ist = this.getISTParts(isNaN(dt.getTime()) ? new Date() : dt);
+    const ledger = this.getLocalShiftLedger().filter(r => !(r.phone === phone && !r.logoutTime && r.startDate === ist.dateStr));
+    ledger.push({
+      clientEventId,
+      phone,
+      employeeName: this.currentEmployee?.name || phone,
+      startDate: ist.dateStr,
+      endDate: '',
+      loginTime: ist.timeStr,
+      logoutTime: '',
+      loginSite: siteName || '',
+      logoutSite: '',
+      loginTimestampMs: dt.getTime(),
+      durationMinutes: 0,
+      durationStr: '0h 0m',
+      totalBreakMinutes: 0,
+      status: 'On Duty',
+      isOvernight: false,
+      isFullShift: false,
+      synced: Boolean(synced),
+      pendingSync: !synced
+    });
+    this.saveLocalShiftLedger(ledger);
+  }
+
+  recordLocalBreakUpdate({ totalBreakMinutes, synced }) {
+    const phone = String(this.currentEmployee?.phone || '').replace(/\D/g, '').slice(-10);
+    if (!phone) return;
+    const ledger = this.getLocalShiftLedger();
+    for (let i = ledger.length - 1; i >= 0; i--) {
+      if (ledger[i].phone === phone && !ledger[i].logoutTime) {
+        ledger[i].totalBreakMinutes = Number(totalBreakMinutes || 0);
+        if (!synced) ledger[i].pendingSync = true;
+        this.saveLocalShiftLedger(ledger);
+        return;
+      }
+    }
+  }
+
+  recordLocalShiftEnd({ clientEventId, siteName, timestampIso, totalBreakMinutes, synced }) {
+    const phone = String(this.currentEmployee?.phone || '').replace(/\D/g, '').slice(-10);
+    if (!phone) return;
+    const dt = timestampIso ? new Date(timestampIso) : new Date();
+    const ist = this.getISTParts(isNaN(dt.getTime()) ? new Date() : dt);
+    const ledger = this.getLocalShiftLedger();
+    let idx = -1;
+    for (let i = ledger.length - 1; i >= 0; i--) {
+      if (ledger[i].phone === phone && !ledger[i].logoutTime) {
+        idx = i;
+        break;
+      }
+    }
+    if (idx >= 0) {
+      const open = ledger[idx];
+      const t1 = open.loginTimestampMs || Date.parse(`${open.startDate}T${open.loginTime || '00:00:00'}+05:30`);
+      const mins = !isNaN(t1) ? Math.max(0, Math.round((dt.getTime() - t1) / 60000)) : 0;
+      const durStr = `${Math.floor(mins / 60)}h ${mins % 60}m`;
+      const isOvernight = open.startDate !== ist.dateStr;
+      const isFullShift = mins >= 480;
+      ledger[idx] = {
+        ...open,
+        endEventId: clientEventId,
+        endDate: ist.dateStr,
+        logoutTime: ist.timeStr,
+        logoutSite: siteName || open.loginSite || '',
+        durationMinutes: mins,
+        durationStr: durStr,
+        totalBreakMinutes: Number(totalBreakMinutes ?? open.totalBreakMinutes ?? 0),
+        isOvernight,
+        isFullShift,
+        status: isOvernight ? 'Overnight (+1)' : (isFullShift ? 'Completed' : 'Short Shift (<8h)'),
+        synced: Boolean(synced) && Boolean(open.synced),
+        pendingSync: !synced || Boolean(open.pendingSync)
+      };
+    }
+    this.saveLocalShiftLedger(ledger);
+  }
+
+  markLocalEventsSynced(eventIds = []) {
+    const idSet = new Set(eventIds.filter(Boolean));
+    if (!idSet.size) return;
+    const ledger = this.getLocalShiftLedger();
+    let changed = false;
+    for (const row of ledger) {
+      if (idSet.has(row.clientEventId) || idSet.has(row.endEventId)) {
+        row.synced = true;
+        row.pendingSync = false;
+        changed = true;
+      }
+    }
+    if (changed) this.saveLocalShiftLedger(ledger);
+  }
+
+  mergeLocalAndServerHistory(month, serverData) {
+    const phone = String(this.currentEmployee?.phone || '').replace(/\D/g, '').slice(-10);
+    const baseShifts = Array.isArray(serverData?.shifts) ? [...serverData.shifts] : [];
+    const seenKeys = new Set(baseShifts.map(s => `${s.startDate}|${String(s.loginTime || '').slice(0, 5)}|${s.endDate}|${String(s.logoutTime || '').slice(0, 5)}`));
+    const localRows = this.getLocalShiftLedger().filter(r =>
+      (!phone || r.phone === phone) &&
+      ((r.startDate && r.startDate.startsWith(month)) || (r.endDate && r.endDate.startsWith(month)))
+    );
+
+    let activeShift = serverData?.activeShift || null;
+    for (const r of localRows) {
+      if (!r.logoutTime) {
+        if (!activeShift && this.activeShift) {
+          activeShift = {
+            startDate: r.startDate,
+            loginTime: r.loginTime,
+            loginSite: r.loginSite,
+            pendingSync: Boolean(r.pendingSync)
+          };
+        }
+        continue;
+      }
+      const key = `${r.startDate}|${String(r.loginTime || '').slice(0, 5)}|${r.endDate}|${String(r.logoutTime || '').slice(0, 5)}`;
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        baseShifts.push({
+          ...r,
+          status: r.pendingSync ? `${r.status || 'Completed'} (Pending Sync)` : (r.status || 'Completed')
+        });
+      }
+    }
+
+    baseShifts.sort((a, b) => {
+      const dCmp = (b.startDate || b.endDate || '').localeCompare(a.startDate || a.endDate || '');
+      if (dCmp !== 0) return dCmp;
+      return (b.loginTime || b.logoutTime || '').localeCompare(a.loginTime || a.logoutTime || '');
+    });
+
+    const summary = {
+      fullDays: 0,
+      halfDays: 0,
+      shortShifts: 0,
+      totalMinutes: 0,
+      totalBreakMinutes: 0
+    };
+    for (const s of baseShifts) {
+      const mins = Number(s.durationMinutes || 0);
+      const isMiss = String(s.status || '').startsWith('Missing ');
+      if (mins >= 480) summary.fullDays++;
+      else if (mins >= 240) summary.halfDays++;
+      else if (mins > 0 && !isMiss) summary.shortShifts++;
+      summary.totalMinutes += mins;
+      summary.totalBreakMinutes += Number(s.totalBreakMinutes || 0);
+    }
+    summary.totalHoursStr = `${Math.floor(summary.totalMinutes / 60)}h ${summary.totalMinutes % 60}m`;
+
+    return {
+      month,
+      employeeName: serverData?.employeeName || this.currentEmployee?.name || phone,
+      summary,
+      activeShift,
+      shifts: baseShifts
+    };
+  }
+
   async loadMyShiftHistory() {
     const monthEl = document.getElementById('emp-history-month');
     const summaryEl = document.getElementById('emp-history-summary');
     const listEl = document.getElementById('emp-history-list');
-    const istMonth = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 7);
+    const istMonth = this.getISTParts().dateStr.slice(0, 7);
     if (monthEl && !monthEl.value) monthEl.value = istMonth;
     const month = monthEl?.value || istMonth;
     const cacheKey = `app_my_shifts_${month}`;
@@ -2907,18 +3218,16 @@ class AttendanceApp {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       try { localStorage.setItem(cacheKey, JSON.stringify(data)); } catch {}
-      this.renderMyShiftHistory(data, summaryEl, listEl);
+      const merged = this.mergeLocalAndServerHistory(month, data);
+      this.renderMyShiftHistory(merged, summaryEl, listEl, false);
     } catch {
       let cached = null;
       try {
         const raw = localStorage.getItem(cacheKey);
         if (raw) cached = JSON.parse(raw);
       } catch {}
-      if (cached) {
-        this.renderMyShiftHistory(cached, summaryEl, listEl, true);
-      } else if (listEl) {
-        listEl.innerHTML = '<p style="color: var(--danger); font-size: 13px; text-align: center;">Failed to load past shifts. Check connection.</p>';
-      }
+      const merged = this.mergeLocalAndServerHistory(month, cached);
+      this.renderMyShiftHistory(merged, summaryEl, listEl, true);
     }
   }
 
@@ -3412,20 +3721,57 @@ class AttendanceApp {
     if (modal) modal.style.display = 'none';
   }
 
+  getPendingAttendanceQueue() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('app_pending_events') || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  savePendingAttendanceQueue(queue) {
+    const clean = Array.isArray(queue) ? queue : [];
+    this.writeDurableKey('app_pending_events', clean);
+    return clean;
+  }
+
+  migrateLegacyPendingPunches() {
+    let legacy = [];
+    try { legacy = JSON.parse(localStorage.getItem('app_pending_punches') || '[]'); } catch {}
+    if (!Array.isArray(legacy) || !legacy.length) return;
+    const cur = this.getPendingAttendanceQueue();
+    const seen = new Set(cur.map(i => i?.payload?.clientEventId).filter(Boolean));
+    for (const p of legacy) {
+      if (p && (!p.clientEventId || !seen.has(p.clientEventId))) {
+        cur.push({ kind: 'punch', payload: { ...p, offlineSync: true } });
+      }
+    }
+    this.savePendingAttendanceQueue(cur);
+    this.removeDurableKey('app_pending_punches');
+  }
+
+  enqueuePendingAttendanceEvent(kind, payload) {
+    const queue = this.getPendingAttendanceQueue();
+    queue.push({ kind, payload: { ...payload, offlineSync: true } });
+    this.savePendingAttendanceQueue(queue);
+    this.updateSyncBanner();
+  }
+
   updateSyncBanner() {
     const banner = document.getElementById('emp-sync-banner');
     const txt = document.getElementById('emp-sync-banner-text');
     if (!banner || !txt) return;
 
-    let punches = [];
+    this.migrateLegacyPendingPunches();
+    const events = this.getPendingAttendanceQueue();
     let taskUpds = [];
-    try { punches = JSON.parse(localStorage.getItem('app_pending_punches') || '[]'); } catch {}
     try { taskUpds = JSON.parse(localStorage.getItem('app_pending_task_updates') || '[]'); } catch {}
-    const totalPending = (Array.isArray(punches) ? punches.length : 0) + (Array.isArray(taskUpds) ? taskUpds.length : 0);
+    const totalPending = events.length + (Array.isArray(taskUpds) ? taskUpds.length : 0);
 
     if (totalPending > 0) {
       banner.style.display = 'flex';
-      txt.innerText = `⏳ ${totalPending} offline update(s) waiting to sync with server`;
+      txt.innerText = `⏳ ${totalPending} offline update(s) saved locally — waiting to sync`;
     } else if (this.tasksOfflineMode) {
       banner.style.display = 'flex';
       txt.innerText = '📴 Offline mode — showing cached tasks from phone';
@@ -3434,10 +3780,23 @@ class AttendanceApp {
     }
   }
 
+  async syncOfflineAndServerState() {
+    if (this._syncInFlight || !this.sessionToken || !this.currentEmployee) return;
+    this._syncInFlight = true;
+    try {
+      await this.flushPendingAttendanceEvents();
+      await this.flushPendingTaskUpdates();
+      this.updateSyncBanner();
+      if (this.getPendingAttendanceQueue().length === 0) {
+        await this.syncActiveShiftFromServer();
+      }
+    } finally {
+      this._syncInFlight = false;
+    }
+  }
+
   async syncOfflineQueues() {
-    await this.flushPendingPunches();
-    await this.flushPendingTaskUpdates();
-    this.updateSyncBanner();
+    return this.syncOfflineAndServerState();
   }
 
   async flushPendingTaskUpdates() {
@@ -3455,7 +3814,7 @@ class AttendanceApp {
           headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify(item)
         });
-        if (res.ok || (res.status >= 400 && res.status < 500 && res.status !== 401)) {
+        if (res.ok || (res.status >= 400 && res.status < 500 && res.status !== 401 && res.status !== 408 && res.status !== 429)) {
           if (res.ok) syncedAny = true;
         } else {
           remaining.push(item);
@@ -3464,30 +3823,79 @@ class AttendanceApp {
         remaining.push(item);
       }
     }
-    localStorage.setItem('app_pending_task_updates', JSON.stringify(remaining));
+    this.writeDurableKey('app_pending_task_updates', remaining);
     if (syncedAny) this.loadMyTasks();
   }
 
-  async flushPendingPunches() {
-    if (!this.sessionToken) return;
-    let queue = [];
-    try { queue = JSON.parse(localStorage.getItem('app_pending_punches') || '[]'); } catch {}
-    if (!Array.isArray(queue) || !queue.length) return;
-
-    const remaining = [];
-    for (const item of queue) {
+  async postWithFailover(path, payloadObj) {
+    const body = JSON.stringify(payloadObj);
+    const attempt = async (baseUrl, timeoutMs) => {
+      const controller = new AbortController();
+      const tId = setTimeout(() => controller.abort(new Error('Request timeout')), timeoutMs);
       try {
-        const res = await fetch(`${this.apiBase}/api/attendance/punch`, {
+        return await fetch(`${baseUrl}${path}`, {
           method: 'POST',
           headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify({ ...item, offlineSync: true })
+          body,
+          signal: controller.signal
         });
-        if (!res.ok && (res.status >= 500 || res.status === 401)) remaining.push(item);
+      } finally {
+        clearTimeout(tId);
+      }
+    };
+    try {
+      return await attempt(this.apiBase, 10000);
+    } catch (firstErr) {
+      const altBase = this.apiBase === PRIMARY_API ? LOCAL_API : PRIMARY_API;
+      try {
+        const altRes = await attempt(altBase, 4000);
+        if (altRes) this.apiBase = altBase;
+        return altRes;
       } catch {
-        remaining.push(item);
+        throw firstErr;
       }
     }
-    localStorage.setItem('app_pending_punches', JSON.stringify(remaining));
+  }
+
+  async flushPendingAttendanceEvents() {
+    if (!this.sessionToken) return;
+    this.migrateLegacyPendingPunches();
+    const queue = this.getPendingAttendanceQueue();
+    if (!queue.length) return;
+
+    const syncedIds = [];
+    let stopAt = queue.length;
+    for (let i = 0; i < queue.length; i++) {
+      const entry = queue[i];
+      const endpoint = entry?.kind === 'break' ? '/api/attendance/break' : '/api/attendance/punch';
+      const bodyPayload = { ...(entry?.payload || entry), offlineSync: true };
+      try {
+        const res = await this.postWithFailover(endpoint, bodyPayload);
+        if (res.status === 401) {
+          stopAt = i;
+          this.handleUnauthorized();
+          break;
+        }
+        const isTerminalClientReject = res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429;
+        if (res.ok || isTerminalClientReject) {
+          if (res.ok && bodyPayload.clientEventId) syncedIds.push(bodyPayload.clientEventId);
+          continue;
+        }
+        stopAt = i;
+        break;
+      } catch {
+        stopAt = i;
+        break;
+      }
+    }
+
+    const remaining = stopAt < queue.length ? queue.slice(stopAt) : [];
+    this.savePendingAttendanceQueue(remaining);
+    if (syncedIds.length) this.markLocalEventsSynced(syncedIds);
+  }
+
+  async flushPendingPunches() {
+    return this.flushPendingAttendanceEvents();
   }
 
   async executePunch(action) {
@@ -3500,18 +3908,21 @@ class AttendanceApp {
       targetBtn.innerHTML = `<span class="btn-icon">⏳</span><span class="btn-text">${action === 'LOGIN' ? 'SAVING PUNCH IN...' : 'SAVING PUNCH OUT...'}</span>`;
     }
 
+    const nowPunch = new Date();
+    const istPunch = this.getISTParts(nowPunch);
     const payload = {
-      clientEventId: 'PUNCH_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+      clientEventId: 'PUNCH_' + nowPunch.getTime() + '_' + Math.random().toString(36).slice(2, 7),
       offlineSync: false,
       action,
       company: this.currentEmployee.company || 'sw',
       employeeName: this.currentEmployee.name,
       phone: this.currentEmployee.phone,
       deviceId: this.deviceId,
+      siteId: this.activeSite.id || '',
       siteName: this.activeSite.name,
       lat: this.userCoords.lat,
       lng: this.userCoords.lng,
-      timestamp: new Date().toISOString()
+      timestamp: nowPunch.toISOString()
     };
 
     const tryPunchPost = async (baseUrl, timeoutMs) => {
@@ -3563,45 +3974,58 @@ class AttendanceApp {
     }
 
     if (!serverSuccess) {
-      let queue = [];
-      try { queue = JSON.parse(localStorage.getItem('app_pending_punches') || '[]'); } catch {}
-      queue.push({ ...payload, offlineSync: true });
-      localStorage.setItem('app_pending_punches', JSON.stringify(queue));
-      this.updateSyncBanner();
+      this.enqueuePendingAttendanceEvent('punch', payload);
     }
 
     if (action === 'LOGIN') {
-      const now = new Date();
       this.shiftTiming = punchResponse?.timing || null;
       this.activeBreak = null;
       this.totalBreakMinutes = 0;
       this.activeShift = {
-        date: now.toISOString().slice(0, 10),
-        loginTimestamp: now.getTime(),
-        loginTimeStr: now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
+        date: istPunch.dateStr,
+        loginTimestamp: nowPunch.getTime(),
+        loginTimeStr: istPunch.hmStr,
         siteName: this.activeSite.shortName,
         shiftTiming: this.shiftTiming,
         activeBreak: null,
         totalBreakMinutes: 0
       };
-      localStorage.setItem('app_active_shift', JSON.stringify(this.activeShift));
+      this.writeDurableKey('app_active_shift', this.activeShift);
+      if (punchResponse?.resultType !== 'DUPLICATE_LOGIN') {
+        this.recordLocalShiftStart({
+          clientEventId: payload.clientEventId,
+          siteName: this.activeSite.shortName,
+          timestampIso: payload.timestamp,
+          synced: serverSuccess
+        });
+      }
       this.logDiag('info', 'PUNCH_IN', `${this.activeSite.shortName} (${serverSuccess ? 'online' : 'offline'})`, this.shiftTiming);
       this.startDutyTimer();
 
-      if (serverSuccess) {
+      if (serverSuccess && punchResponse?.resultType === 'DUPLICATE_LOGIN') {
+        alert(`⚠️ Already Punched In on Server!\nSynced active shift for ${this.currentEmployee.name}.`);
+      } else if (serverSuccess) {
         const lateNote = this.shiftTiming?.isLate ? `\n⏰ Late Arrival: +${this.shiftTiming.lateMinutes}m` : '';
         alert(`✅ PUNCH IN Recorded!\nName: ${this.currentEmployee.name}\nSite: ${this.activeSite.shortName}\nTime: ${this.activeShift.loginTimeStr}${lateNote}\n\nBroadcast sent to WhatsApp group!`);
       } else {
-        alert(`📴 PUNCH IN Saved Offline!\nName: ${this.currentEmployee.name}\nSite: ${this.activeSite.shortName}\nTime: ${this.activeShift.loginTimeStr}\n\nServer unreachable — will auto-sync automatically when connection returns.`);
+        alert(`📴 PUNCH IN Saved Offline (61-day Ledger)!\nName: ${this.currentEmployee.name}\nSite: ${this.activeSite.shortName}\nTime: ${this.activeShift.loginTimeStr}\n\nServer unreachable — will auto-sync automatically when connection returns.`);
       }
     } else if (action === 'LOGOUT') {
+      const finalBreaks = Number(this.totalBreakMinutes || 0);
+      this.recordLocalShiftEnd({
+        clientEventId: payload.clientEventId,
+        siteName: this.activeSite.shortName,
+        timestampIso: payload.timestamp,
+        totalBreakMinutes: finalBreaks,
+        synced: serverSuccess
+      });
       this.logDiag('info', 'PUNCH_OUT', `${this.activeSite.shortName} (${serverSuccess ? 'online' : 'offline'})`, punchResponse?.timing);
       this.stopDutyTimer();
       if (serverSuccess) {
         const earlyNote = punchResponse?.timing?.isEarlyLeave ? `\n⚠️ Early Leave: -${punchResponse.timing.earlyLeaveMinutes}m` : '';
         alert(`🏁 PUNCH OUT Recorded!\nGreat work today, ${this.currentEmployee.name}!${earlyNote}`);
       } else {
-        alert(`📴 PUNCH OUT Saved Offline!\nName: ${this.currentEmployee.name}\nSite: ${this.activeSite.shortName}\n\nServer unreachable — will auto-sync automatically when connection returns.`);
+        alert(`📴 PUNCH OUT Saved Offline (61-day Ledger)!\nName: ${this.currentEmployee.name}\nSite: ${this.activeSite.shortName}\n\nServer unreachable — will auto-sync automatically when connection returns.`);
       }
     }
     this.updateButtonStates();
