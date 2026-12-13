@@ -1,7 +1,7 @@
 // Smart Attendance Native App Controller v1.1.3 (Stitch Waste Water-Drop Brand Icon)
 
 const APP_VERSION = '1.1.4';
-const APP_WEB_VERSION = '1.1.4.2';
+const APP_WEB_VERSION = '1.1.4.3';
 const NATIVE_VERSION_CODE = 15;
 const LOCAL_RETENTION_DAYS = 61;
 const DURABLE_KEYS = [
@@ -895,7 +895,7 @@ class AttendanceApp {
 
       const active = data.today?.active || [];
       const done = data.today?.completed || [];
-      const missed = data.missedLogouts || [];
+      const missed = data.incompleteShifts || data.missedLogouts || [];
       this._adminClosableShifts = [];
 
       if (missedCard && missedEl) {
@@ -904,16 +904,24 @@ class AttendanceApp {
           if (missedCountEl) missedCountEl.innerText = String(missed.length);
           missedEl.innerHTML = `<div style="display:flex;flex-direction:column;gap:6px;">${missed.map(s => {
             const idx = this._adminClosableShifts.push(s) - 1;
-            const siteLabel = s.loginGeofence?.siteName ? ` @ ${this.escHtml(s.loginGeofence.siteName)}` : '';
+            const isMissLogin = s.missingField === 'login' || (!s.loginTime && Boolean(s.logoutTime));
+            const inStr = s.loginTime ? s.loginTime.slice(0, 5) : '—';
+            const outStr = s.logoutTime ? s.logoutTime.slice(0, 5) : '—';
+            const siteObj = isMissLogin ? (s.logoutGeofence || s.loginGeofence) : (s.loginGeofence || s.logoutGeofence);
+            const siteLabel = siteObj?.siteName ? ` @ ${this.escHtml(siteObj.siteName)}` : '';
+            const missHint = isMissLogin ? 'Missing Log In' : 'Missing Log Out';
             return `
               <div class="timeline-item" style="border-left: 3px solid #D97706;">
                 <div class="timeline-head">
                   <strong>⚠️ ${this.escHtml(s.name)}</strong>
-                  <span>${this.escHtml(s.startDate || '')} • In: ${this.escHtml((s.loginTime || '').slice(0, 5))}</span>
+                  <span>${this.escHtml(s.startDate || s.endDate || '')} • In: ${this.escHtml(inStr)} • Out: ${this.escHtml(outStr)}</span>
                 </div>
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px;">
-                  <div style="font-size: 11px; color: var(--text-muted);">${this.escHtml(s.status || 'Missing Logout')}${siteLabel}</div>
-                  <button type="button" class="btn-admin-action" onclick="app.openAdminCloseShiftModal(${idx})" style="padding: 4px 9px; font-size: 11px; background: #FEF3C7; color: #92400E; border: 1px solid #FDE68A; white-space: nowrap;">🕒 Close with Time</button>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:4px;flex-wrap:wrap;">
+                  <div style="font-size: 11px; color: var(--text-muted);">${missHint}${siteLabel}</div>
+                  <div style="display:flex;gap:6px;align-items:center;">
+                    <button type="button" class="btn-admin-action" onclick="app.openAdminCloseShiftModal(${idx})" style="padding: 4px 9px; font-size: 11px; background: #FEF3C7; color: #92400E; border: 1px solid #FDE68A; white-space: nowrap;">🕒 Fill & Close</button>
+                    <button type="button" class="btn-admin-action" onclick="app.deleteAdminIncompleteShift(${idx})" style="padding: 4px 8px; font-size: 11px; background: #FEF2F2; color: #B91C1C; border: 1px solid #FECACA; white-space: nowrap;" title="Remove duplicate/invalid stub">🗑️</button>
+                  </div>
                 </div>
               </div>
             `;
@@ -2544,8 +2552,10 @@ class AttendanceApp {
     if (!raw) return;
     try {
       const shift = JSON.parse(raw);
+      const todayStr = this.getISTParts().dateStr;
       const ageHours = shift.loginTimestamp ? (Date.now() - shift.loginTimestamp) / 3600000 : 99;
-      if (shift && ageHours >= 0 && ageHours < 16) {
+      // Retain today's active shift or recent overnight shift (<14h); prior-day unclosed shifts stay blank for Admin
+      if (shift && (shift.date === todayStr || (ageHours >= 0 && ageHours < 14))) {
         this.activeShift = shift;
         this.activeBreak = shift.activeBreak || null;
         this.totalBreakMinutes = Number(shift.totalBreakMinutes || 0);
@@ -3141,6 +3151,11 @@ class AttendanceApp {
     const phone = String(this.currentEmployee?.phone || '').replace(/\D/g, '').slice(-10);
     const baseShifts = Array.isArray(serverData?.shifts) ? [...serverData.shifts] : [];
     const seenKeys = new Set(baseShifts.map(s => `${s.startDate}|${String(s.loginTime || '').slice(0, 5)}|${s.endDate}|${String(s.logoutTime || '').slice(0, 5)}`));
+    const seenLoginKeys = new Set(
+      baseShifts
+        .filter(s => s.startDate && s.loginTime)
+        .map(s => `${s.startDate}|${String(s.loginTime).slice(0, 5)}`)
+    );
     const localRows = this.getLocalShiftLedger().filter(r =>
       (!phone || r.phone === phone) &&
       ((r.startDate && r.startDate.startsWith(month)) || (r.endDate && r.endDate.startsWith(month)))
@@ -3160,8 +3175,10 @@ class AttendanceApp {
         continue;
       }
       const key = `${r.startDate}|${String(r.loginTime || '').slice(0, 5)}|${r.endDate}|${String(r.logoutTime || '').slice(0, 5)}`;
-      if (!seenKeys.has(key)) {
+      const loginKey = `${r.startDate}|${String(r.loginTime || '').slice(0, 5)}`;
+      if (!seenKeys.has(key) && !seenLoginKeys.has(loginKey)) {
         seenKeys.add(key);
+        seenLoginKeys.add(loginKey);
         baseShifts.push({
           ...r,
           status: r.pendingSync ? `${r.status || 'Completed'} (Pending Sync)` : (r.status || 'Completed')
@@ -3184,11 +3201,13 @@ class AttendanceApp {
     };
     for (const s of baseShifts) {
       const mins = Number(s.durationMinutes || 0);
-      const isMiss = String(s.status || '').startsWith('Missing ');
-      if (mins >= 480) summary.fullDays++;
-      else if (mins >= 240) summary.halfDays++;
-      else if (mins > 0 && !isMiss) summary.shortShifts++;
-      summary.totalMinutes += mins;
+      const isMiss = !s.loginTime || !s.logoutTime || String(s.status || '').startsWith('Missing ');
+      if (!isMiss) {
+        if (mins >= 480) summary.fullDays++;
+        else if (mins >= 240) summary.halfDays++;
+        else if (mins > 0) summary.shortShifts++;
+        summary.totalMinutes += mins;
+      }
       summary.totalBreakMinutes += Number(s.totalBreakMinutes || 0);
     }
     summary.totalHoursStr = `${Math.floor(summary.totalMinutes / 60)}h ${summary.totalMinutes % 60}m`;
@@ -3273,10 +3292,13 @@ class AttendanceApp {
 
     const shifts = Array.isArray(data?.shifts) ? data.shifts : [];
     for (const s of shifts) {
-      const inHm = s.loginTime ? s.loginTime.slice(0, 5) : '--:--';
-      const outHm = s.logoutTime ? s.logoutTime.slice(0, 5) : '--:--';
-      const statusText = String(s.status || 'Completed');
-      const isMissing = statusText.startsWith('Missing');
+      const inHm = s.loginTime ? s.loginTime.slice(0, 5) : '—';
+      const outHm = s.logoutTime ? s.logoutTime.slice(0, 5) : '—';
+      const isMissing = !s.loginTime || !s.logoutTime || String(s.status || '').startsWith('Missing');
+      const rawStatus = String(s.status || '');
+      const statusText = isMissing
+        ? (rawStatus && !rawStatus.startsWith('Missing') ? rawStatus : (!s.loginTime ? 'Missing Log In' : 'Missing Log Out'))
+        : (rawStatus || 'Completed');
       const borderCol = isMissing ? '#DC2626' : (s.isFullShift ? '#059669' : '#D97706');
       const dateLabel = s.isOvernight && s.endDate && s.endDate !== s.startDate
         ? `${s.startDate} → ${s.endDate.slice(5)}`
@@ -3295,11 +3317,12 @@ class AttendanceApp {
       if (s.shiftTiming?.isLate) tags.push(`<span class="chip timing-chip-late">⏰ Late +${Number(s.shiftTiming.lateMinutes || 0)}m</span>`);
       if (s.shiftTiming?.isEarlyLeave) tags.push(`<span class="chip timing-chip-early">🏃 Early -${Number(s.shiftTiming.earlyLeaveMinutes || 0)}m</span>`);
 
+      const durText = (!isMissing && s.durationStr) ? ` • <strong>${this.escHtml(s.durationStr)}</strong>` : '';
       cards.push(`
         <div class="timeline-item" style="border-left: 3px solid ${borderCol};">
           <div class="timeline-head">
             <strong>${this.escHtml(headLabel)}</strong>
-            <span>${this.escHtml(inHm)} – ${this.escHtml(outHm)} • <strong>${this.escHtml(s.durationStr || '0h 0m')}</strong></span>
+            <span>${this.escHtml(inHm)} – ${this.escHtml(outHm)}${durText}</span>
           </div>
           ${siteLine}
           <div class="task-chips" style="margin-top: 6px;">${tags.join('')}</div>
@@ -4316,28 +4339,48 @@ class AttendanceApp {
     window.open(url, '_system') || (window.location.href = url);
   }
 
-  // --- ADMIN-ONLY SHIFT CLOSURE WITH CUSTOM DATE & TIME ---
+  // --- ADMIN-ONLY SHIFT COMPLETION / CLOSURE WITH CUSTOM DATE & TIME ---
   openAdminCloseShiftModal(idx) {
     if (!this.isCurrentUserAdmin()) {
-      alert('Only Admins are authorized to close employee shifts.');
+      alert('Only Admins are authorized to close or edit employee shifts.');
       return;
     }
     const shift = (this._adminClosableShifts || [])[idx];
     if (!shift) return;
     this._closingShiftTarget = shift;
+    const isMissingLogin = shift.missingField === 'login' || (!shift.loginTime && Boolean(shift.logoutTime));
 
     const istNow = new Date(Date.now() + 5.5 * 3600 * 1000);
     const istToday = istNow.toISOString().slice(0, 10);
     const istTime = istNow.toISOString().slice(11, 16);
-    const loginHm = (shift.loginTime || '09:00').slice(0, 5);
-    const defaultTime = /^\d{2}:\d{2}$/.test(shift.scheduledEnd || '') ? shift.scheduledEnd : istTime;
-    let defaultDate = shift.startDate || istToday;
-    if (/^\d{2}:\d{2}$/.test(defaultTime) && /^\d{2}:\d{2}$/.test(loginHm) && defaultTime < loginHm) {
-      const dt = new Date(`${defaultDate}T00:00:00Z`);
-      dt.setUTCDate(dt.getUTCDate() + 1);
-      defaultDate = dt.toISOString().slice(0, 10);
+
+    let defaultTime = istTime;
+    let defaultDate = shift.startDate || shift.endDate || istToday;
+    if (isMissingLogin) {
+      const outHm = (shift.logoutTime || '18:00').slice(0, 5);
+      defaultTime = /^\d{2}:\d{2}$/.test(shift.scheduledStart || '') ? shift.scheduledStart : '09:00';
+      defaultDate = shift.endDate || shift.startDate || istToday;
+      if (/^\d{2}:\d{2}$/.test(outHm) && defaultTime > outHm) {
+        const dt = new Date(`${defaultDate}T00:00:00Z`);
+        dt.setUTCDate(dt.getUTCDate() - 1);
+        defaultDate = dt.toISOString().slice(0, 10);
+      }
+    } else {
+      const loginHm = (shift.loginTime || '09:00').slice(0, 5);
+      defaultTime = /^\d{2}:\d{2}$/.test(shift.scheduledEnd || '') ? shift.scheduledEnd : istTime;
+      defaultDate = shift.startDate || istToday;
+      if (/^\d{2}:\d{2}$/.test(defaultTime) && /^\d{2}:\d{2}$/.test(loginHm) && defaultTime < loginHm) {
+        const dt = new Date(`${defaultDate}T00:00:00Z`);
+        dt.setUTCDate(dt.getUTCDate() + 1);
+        defaultDate = dt.toISOString().slice(0, 10);
+      }
     }
 
+    const titleEl = document.getElementById('admin-close-modal-title');
+    const dateLabelEl = document.getElementById('admin-close-date-label');
+    const timeLabelEl = document.getElementById('admin-close-time-label');
+    const siteLabelEl = document.getElementById('admin-close-site-label');
+    const bcastLabelEl = document.getElementById('admin-close-broadcast-label');
     const metaEl = document.getElementById('admin-close-meta');
     const dateEl = document.getElementById('admin-close-date');
     const timeEl = document.getElementById('admin-close-time');
@@ -4346,20 +4389,34 @@ class AttendanceApp {
     const broadcastEl = document.getElementById('admin-close-broadcast');
     const errEl = document.getElementById('admin-close-error');
 
+    if (titleEl) titleEl.innerText = isMissingLogin ? '🕒 Fill Missing Log In' : '🕒 Close / Fill Log Out';
+    if (dateLabelEl) dateLabelEl.innerText = isMissingLogin ? 'Login Date:' : 'Logout Date:';
+    if (timeLabelEl) timeLabelEl.innerText = isMissingLogin ? 'Login Time:' : 'Logout Time:';
+    if (siteLabelEl) siteLabelEl.innerText = isMissingLogin ? 'Login Site (optional):' : 'Logout Site (optional):';
+    if (bcastLabelEl) bcastLabelEl.innerText = isMissingLogin ? '📢 Send shift completed broadcast to WhatsApp group' : '📢 Send punch-out broadcast to WhatsApp group';
+
     if (metaEl) {
-      const site = shift.loginGeofence?.siteName ? ` @ ${shift.loginGeofence.siteName}` : '';
-      const sched = shift.scheduledEnd ? ` • Scheduled End: ${shift.scheduledEnd}` : '';
-      metaEl.innerHTML = `<strong>${this.escHtml(shift.name || shift.phone || 'Employee')}</strong>${this.escHtml(site)}<br>Login: <strong>${this.escHtml(shift.startDate || istToday)} ${this.escHtml(loginHm)}</strong>${this.escHtml(sched)}`;
+      const geoObj = isMissingLogin ? (shift.logoutGeofence || shift.loginGeofence) : (shift.loginGeofence || shift.logoutGeofence);
+      const site = geoObj?.siteName ? ` @ ${geoObj.siteName}` : '';
+      if (isMissingLogin) {
+        const outHm = (shift.logoutTime || '--:--').slice(0, 5);
+        const sched = shift.scheduledStart ? ` • Scheduled Start: ${shift.scheduledStart}` : '';
+        metaEl.innerHTML = `<strong>${this.escHtml(shift.name || shift.phone || 'Employee')}</strong>${this.escHtml(site)}<br>Logout Recorded: <strong>${this.escHtml(shift.endDate || istToday)} ${this.escHtml(outHm)}</strong>${this.escHtml(sched)}`;
+      } else {
+        const loginHm = (shift.loginTime || '09:00').slice(0, 5);
+        const sched = shift.scheduledEnd ? ` • Scheduled End: ${shift.scheduledEnd}` : '';
+        metaEl.innerHTML = `<strong>${this.escHtml(shift.name || shift.phone || 'Employee')}</strong>${this.escHtml(site)}<br>Login: <strong>${this.escHtml(shift.startDate || istToday)} ${this.escHtml(loginHm)}</strong>${this.escHtml(sched)}`;
+      }
     }
     if (dateEl) dateEl.value = defaultDate;
     if (timeEl) timeEl.value = defaultTime;
     if (siteEl) {
       const siteOpts = Object.values(SITES).map(s => `<option value="${this.escHtml(s.id)}">${this.escHtml(s.shortName || s.name)}</option>`).join('');
-      siteEl.innerHTML = `<option value="">Same as Login / Assigned Site</option>${siteOpts}`;
-      const preselect = shift.loginGeofence?.siteKey || shift.assignedSite || '';
+      siteEl.innerHTML = `<option value="">Same as Recorded / Assigned Site</option>${siteOpts}`;
+      const preselect = shift.loginGeofence?.siteKey || shift.logoutGeofence?.siteKey || shift.assignedSite || '';
       siteEl.value = SITES[preselect] ? preselect : '';
     }
-    if (reasonEl) reasonEl.value = 'Admin closed (forgot punch out)';
+    if (reasonEl) reasonEl.value = isMissingLogin ? 'Admin added missing login' : 'Admin closed (forgot punch out)';
     if (broadcastEl) broadcastEl.checked = true;
     if (errEl) {
       errEl.style.display = 'none';
@@ -4377,15 +4434,19 @@ class AttendanceApp {
     const shift = this._closingShiftTarget;
     if (!previewEl || !shift) return;
 
-    const logoutDate = document.getElementById('admin-close-date')?.value || '';
-    const logoutTime = document.getElementById('admin-close-time')?.value || '';
-    const loginDate = shift.startDate || logoutDate;
-    const loginTime = (shift.loginTime || '00:00').slice(0, 5);
+    const isMissingLogin = shift.missingField === 'login' || (!shift.loginTime && Boolean(shift.logoutTime));
+    const inputDate = document.getElementById('admin-close-date')?.value || '';
+    const inputTime = document.getElementById('admin-close-time')?.value || '';
 
-    if (!logoutDate || !logoutTime) {
-      previewEl.innerText = 'Select logout date and time.';
+    if (!inputDate || !inputTime) {
+      previewEl.innerText = isMissingLogin ? 'Select login date and time.' : 'Select logout date and time.';
       return;
     }
+
+    const loginDate = isMissingLogin ? inputDate : (shift.startDate || inputDate);
+    const loginTime = isMissingLogin ? inputTime : (shift.loginTime || '00:00').slice(0, 5);
+    const logoutDate = isMissingLogin ? (shift.endDate || shift.startDate || inputDate) : inputDate;
+    const logoutTime = isMissingLogin ? (shift.logoutTime || '00:00').slice(0, 5) : inputTime;
 
     const t1 = Date.parse(`${loginDate}T${loginTime}:00+05:30`);
     const t2 = Date.parse(`${logoutDate}T${logoutTime}:00+05:30`);
@@ -4418,36 +4479,17 @@ class AttendanceApp {
     this._closingShiftTarget = null;
   }
 
-  async submitAdminCloseShift() {
+  async deleteAdminIncompleteShift(idx) {
     if (!this.isCurrentUserAdmin()) {
       alert('Unauthorized: Admin access required.');
       return;
     }
-    const shift = this._closingShiftTarget;
+    const shift = (this._adminClosableShifts || [])[idx];
     if (!shift) return;
-
-    const logoutDate = (document.getElementById('admin-close-date')?.value || '').trim();
-    const logoutTime = (document.getElementById('admin-close-time')?.value || '').trim();
-    const logoutSiteId = (document.getElementById('admin-close-site')?.value || '').trim();
-    const reason = (document.getElementById('admin-close-reason')?.value || '').trim() || 'Admin Manual Close';
-    const sendBroadcast = document.getElementById('admin-close-broadcast')?.checked !== false;
-    const errEl = document.getElementById('admin-close-error');
-    const btn = document.getElementById('btn-submit-admin-close');
-
-    if (!logoutDate || !logoutTime) {
-      if (errEl) {
-        errEl.innerText = 'Please select both logout date and time.';
-        errEl.style.display = 'block';
-      }
+    const dStr = shift.startDate || shift.endDate || '';
+    if (!confirm(`Remove incomplete shift for ${shift.name || shift.phone} (${dStr})?\nOnly use this for duplicate or accidental test entries.`)) {
       return;
     }
-
-    if (btn) {
-      btn.disabled = true;
-      btn.innerText = '⏳ Closing Shift...';
-    }
-    if (errEl) errEl.style.display = 'none';
-
     try {
       const res = await fetch(`${this.apiBase}/api/admin/shifts/close`, {
         method: 'POST',
@@ -4456,20 +4498,88 @@ class AttendanceApp {
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          workerName: shift.name,
+          action: 'delete',
+          shiftKey: shift.shiftKey || '',
+          workerName: shift.name || '',
           phone: shift.phone || '',
           startDate: shift.startDate || '',
-          logoutDate,
-          logoutTime,
-          logoutSiteId,
-          reason,
-          sendBroadcast
+          endDate: shift.endDate || ''
         })
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
+        alert(data.error || 'Failed to remove incomplete shift.');
+        return;
+      }
+      this.showPushToast('Entry Removed', `Removed incomplete entry for ${shift.name || shift.phone} (${dStr})`, {});
+      await this.loadAdminMuster();
+    } catch {
+      alert('Network error while removing incomplete entry.');
+    }
+  }
+
+  async submitAdminCloseShift() {
+    if (!this.isCurrentUserAdmin()) {
+      alert('Unauthorized: Admin access required.');
+      return;
+    }
+    const shift = this._closingShiftTarget;
+    if (!shift) return;
+
+    const isMissingLogin = shift.missingField === 'login' || (!shift.loginTime && Boolean(shift.logoutTime));
+    const inputDate = (document.getElementById('admin-close-date')?.value || '').trim();
+    const inputTime = (document.getElementById('admin-close-time')?.value || '').trim();
+    const logoutSiteId = (document.getElementById('admin-close-site')?.value || '').trim();
+    const reason = (document.getElementById('admin-close-reason')?.value || '').trim() || 'Admin Manual Close';
+    const sendBroadcast = document.getElementById('admin-close-broadcast')?.checked !== false;
+    const errEl = document.getElementById('admin-close-error');
+    const btn = document.getElementById('btn-submit-admin-close');
+
+    if (!inputDate || !inputTime) {
+      if (errEl) {
+        errEl.innerText = isMissingLogin ? 'Please select both login date and time.' : 'Please select both logout date and time.';
+        errEl.style.display = 'block';
+      }
+      return;
+    }
+
+    if (btn) {
+      btn.disabled = true;
+      btn.innerText = '⏳ Saving...';
+    }
+    if (errEl) errEl.style.display = 'none';
+
+    const payload = {
+      shiftKey: shift.shiftKey || '',
+      workerName: shift.name,
+      phone: shift.phone || '',
+      startDate: shift.startDate || '',
+      endDate: shift.endDate || '',
+      logoutSiteId,
+      reason,
+      sendBroadcast
+    };
+    if (isMissingLogin) {
+      payload.loginDate = inputDate;
+      payload.loginTime = inputTime;
+    } else {
+      payload.logoutDate = inputDate;
+      payload.logoutTime = inputTime;
+    }
+
+    try {
+      const res = await fetch(`${this.apiBase}/api/admin/shifts/close`, {
+        method: 'POST',
+        headers: {
+          ...this.getAuthHeaders(),
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
         if (errEl) {
-          errEl.innerText = data.error || 'Failed to close shift.';
+          errEl.innerText = data.error || 'Failed to save shift.';
           errEl.style.display = 'block';
         }
         return;
@@ -4478,9 +4588,12 @@ class AttendanceApp {
       const closed = data.shift || {};
       this.closeAdminShiftModal();
       const bcastNote = sendBroadcast ? ' • Group notified' : ' • Silent (no broadcast)';
+      const timeShown = isMissingLogin
+        ? `In ${(closed.loginTime || inputTime).slice(0, 5)}`
+        : `Out ${(closed.logoutTime || inputTime).slice(0, 5)}`;
       this.showPushToast(
-        'Shift Closed',
-        `${closed.name || shift.name} closed at ${(closed.logoutTime || logoutTime).slice(0, 5)} (${closed.durationStr || 'Done'})${bcastNote}`,
+        'Shift Updated',
+        `${closed.name || shift.name}: ${timeShown} (${closed.durationStr || 'Done'})${bcastNote}`,
         {}
       );
       await this.loadAdminMuster();

@@ -325,7 +325,7 @@
 
         <div class="card" id="admin-muster-missed-card" style="padding: 14px; display: none; border-left: 4px solid #D97706;">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-            <strong style="font-size: 14px; color: #92400E;">⚠️ Unclosed / Missing Logout Shifts</strong>
+            <strong style="font-size: 14px; color: #92400E;">⚠️ Incomplete Shifts (Missing Log In / Out)</strong>
             <span id="admin-muster-missed-count" style="font-size: 12px; font-weight: 700; color: #D97706;">0</span>
           </div>
           <div id="admin-muster-missed"></div>
@@ -992,7 +992,7 @@
     <div id="modal-admin-close-shift" class="modal-overlay" style="display: none;">
       <div class="modal-sheet" style="text-align: left;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-          <h3 style="margin: 0; font-size: 17px;">🕒 Close Employee Shift</h3>
+          <h3 id="admin-close-modal-title" style="margin: 0; font-size: 17px;">🕒 Complete / Close Shift</h3>
           <button type="button" onclick="app.closeAdminShiftModal()" style="background: none; border: none; font-size: 20px; cursor: pointer;">✕</button>
         </div>
         <div id="admin-close-meta" style="font-size: 12px; background: #F8FAFC; border: 1px solid var(--border); border-radius: 10px; padding: 10px; margin-bottom: 12px; line-height: 1.45;">
@@ -1000,18 +1000,18 @@
         </div>
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px;">
           <div>
-            <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Logout Date:</label>
+            <label id="admin-close-date-label" style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Logout Date:</label>
             <input type="date" id="admin-close-date" class="form-input" onchange="app.updateAdminClosePreview()" oninput="app.updateAdminClosePreview()" style="padding: 10px;">
           </div>
           <div>
-            <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Logout Time:</label>
+            <label id="admin-close-time-label" style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Logout Time:</label>
             <input type="time" id="admin-close-time" class="form-input" onchange="app.updateAdminClosePreview()" oninput="app.updateAdminClosePreview()" style="padding: 10px;">
           </div>
         </div>
         <div style="margin-bottom: 10px;">
-          <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Logout Site (optional):</label>
+          <label id="admin-close-site-label" style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Site (optional):</label>
           <select id="admin-close-site" class="form-input" style="height: 42px; padding: 8px 10px;">
-            <option value="">Same as Login / Assigned Site</option>
+            <option value="">Same as Recorded / Assigned Site</option>
           </select>
         </div>
         <div style="margin-bottom: 10px;">
@@ -1020,7 +1020,7 @@
         </div>
         <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; margin-bottom: 10px; cursor: pointer; background: #F8FAFC; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px;">
           <input type="checkbox" id="admin-close-broadcast" checked style="width: 17px; height: 17px; accent-color: #059669;">
-          <span>📢 Send punch-out broadcast to WhatsApp group</span>
+          <span id="admin-close-broadcast-label">📢 Send update broadcast to WhatsApp group</span>
         </label>
         <div id="admin-close-preview" style="font-size: 12px; font-weight: 600; background: #EFF6FF; color: #1E40AF; border: 1px solid #BFDBFE; border-radius: 10px; padding: 9px 10px; margin-bottom: 10px;">
           Duration: --
