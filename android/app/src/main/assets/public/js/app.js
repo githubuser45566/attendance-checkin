@@ -1,7 +1,7 @@
 // Smart Attendance Native App Controller v1.1.3 (Stitch Waste Water-Drop Brand Icon)
 
 const APP_VERSION = '1.1.4';
-const APP_WEB_VERSION = '1.1.4.0';
+const APP_WEB_VERSION = '1.1.4.1';
 const NATIVE_VERSION_CODE = 15;
 const PRIMARY_API = 'https://attendance.stitchwaste.in';
 const LOCAL_API = 'http://192.168.1.45:5055';
@@ -143,6 +143,7 @@ class AttendanceApp {
     }
 
     this.refreshLocation();
+    this.showPendingOtaChangelog();
     this.checkForUpdates();
     this.registerAppLifecycleHooks();
     this.startTaskPolling();
@@ -3692,14 +3693,35 @@ class AttendanceApp {
     document.getElementById('modal-settings').style.display = 'none';
   }
 
+  showPendingOtaChangelog() {
+    try {
+      const raw = localStorage.getItem('app_ota_changelog');
+      if (!raw) return;
+      const entry = JSON.parse(raw);
+      if (!entry || entry.version !== APP_WEB_VERSION) return;
+      localStorage.removeItem('app_ota_changelog');
+      if (entry.channel === 'internal' && entry.notes) {
+        setTimeout(() => {
+          alert(`🧪 Internal Beta Updated (v${entry.version})\n\nWhat's Updated:\n${entry.notes}`);
+        }, 450);
+      } else {
+        this.showPushToast('App Updated', `Updated to v${entry.version} with performance and stability improvements.`, {});
+      }
+    } catch {
+      try { localStorage.removeItem('app_ota_changelog'); } catch {}
+    }
+  }
+
   async checkForUpdates(manual = false) {
     let channelLabel = 'stable';
+    let lastData = null;
     try {
       const res = await fetch(`${this.apiBase}/api/app/version?current=${APP_VERSION}`, {
         headers: this.getAuthHeaders()
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
+      lastData = data;
       if (data?.channel) channelLabel = data.channel;
       if (data && data.hasUpdate && this.isNewerVersion(data.latestVersion, APP_VERSION)) {
         const directUrl = data.fallbackApkUrl || `${this.apiBase}/downloads/attendance-latest.apk`;
@@ -3708,10 +3730,16 @@ class AttendanceApp {
           ? data.apkDownloadUrl
           : directUrl;
         this.latestApkUrl = serverUrl;
+        const notesEl = document.getElementById('update-modal-notes');
         document.getElementById('update-modal-title').innerText = data.channel === 'internal'
-          ? `Internal Test Update v${data.latestVersion} Available!`
+          ? `🧪 Internal Beta v${data.latestVersion} Available!`
           : `New Update v${data.latestVersion} Available!`;
-        document.getElementById('update-modal-notes').innerText = data.releaseNotes || 'A new version of Smart Attendance is available with performance and stability improvements.';
+        if (notesEl) {
+          notesEl.style.textAlign = data.channel === 'internal' ? 'left' : 'center';
+          notesEl.innerText = data.channel === 'internal'
+            ? (data.releaseNotes || `Internal beta v${data.latestVersion} is ready for testing.`)
+            : 'A new version of Smart Attendance is available with performance and stability improvements.';
+        }
         document.getElementById('update-version-tag').innerText = `Version: v${data.latestVersion}`;
         document.getElementById('update-progress-wrap').style.display = 'none';
         document.getElementById('update-error-box').style.display = 'none';
@@ -3727,7 +3755,11 @@ class AttendanceApp {
     }
     const otaApplied = await this.checkOtaWebUpdate(manual);
     if (manual && !otaApplied) {
-      alert(`✅ You are already on the latest version (v${APP_WEB_VERSION}, channel: ${channelLabel}).`);
+      if (channelLabel === 'internal' && lastData?.releaseNotes) {
+        alert(`✅ Up to date (v${APP_WEB_VERSION}, channel: internal)\n\nWhat's in this Beta:\n${lastData.releaseNotes}`);
+      } else {
+        alert(`✅ You are already on the latest version (v${APP_WEB_VERSION}).`);
+      }
     }
   }
 
@@ -3753,6 +3785,13 @@ class AttendanceApp {
       const bundleUrl = manifest.bundleUrl || `${this.apiBase}/ota/www-bundle.zip`;
       this.logDiag('info', 'OTA_WEB', `Applying web update ${APP_WEB_VERSION} -> ${manifest.webVersion}`);
       try {
+        try {
+          localStorage.setItem('app_ota_changelog', JSON.stringify({
+            version: manifest.webVersion,
+            channel: manifest.channel || 'stable',
+            notes: manifest.notes || ''
+          }));
+        } catch {}
         await updater.installWebBundle({
           url: bundleUrl,
           version: manifest.webVersion,
@@ -3761,6 +3800,7 @@ class AttendanceApp {
         localStorage.removeItem(failKey);
         return true;
       } catch (otaErr) {
+        try { localStorage.removeItem('app_ota_changelog'); } catch {}
         localStorage.setItem(failKey, String(failCount + 1));
         throw otaErr;
       }
