@@ -1,7 +1,7 @@
 // Smart Attendance Native App Controller v1.1.3 (Stitch Waste Water-Drop Brand Icon)
 
 const APP_VERSION = '1.1.3';
-const APP_WEB_VERSION = '1.1.3.1';
+const APP_WEB_VERSION = '1.1.3.2';
 const NATIVE_VERSION_CODE = 14;
 const PRIMARY_API = 'https://attendance.stitchwaste.in';
 const LOCAL_API = 'http://192.168.1.45:5055';
@@ -3530,9 +3530,8 @@ class AttendanceApp {
       if (serverSuccess) {
         const lateNote = this.shiftTiming?.isLate ? `\n⏰ Late Arrival: +${this.shiftTiming.lateMinutes}m` : '';
         alert(`✅ PUNCH IN Recorded!\nName: ${this.currentEmployee.name}\nSite: ${this.activeSite.shortName}\nTime: ${this.activeShift.loginTimeStr}${lateNote}\n\nBroadcast sent to WhatsApp group!`);
-      } else if (confirm('✅ Punch In saved locally for auto-sync.\n\nSend check-in directly to WhatsApp group now?')) {
-        const mapLink = `https://maps.google.com/?q=${this.userCoords.lat},${this.userCoords.lng}`;
-        window.location.href = `whatsapp://send?text=${encodeURIComponent(`Login ${this.activeSite.shortName}\n${mapLink}`)}`;
+      } else {
+        alert(`📴 PUNCH IN Saved Offline!\nName: ${this.currentEmployee.name}\nSite: ${this.activeSite.shortName}\nTime: ${this.activeShift.loginTimeStr}\n\nServer unreachable — will auto-sync automatically when connection returns.`);
       }
     } else if (action === 'LOGOUT') {
       this.logDiag('info', 'PUNCH_OUT', `${this.activeSite.shortName} (${serverSuccess ? 'online' : 'offline'})`, punchResponse?.timing);
@@ -3540,9 +3539,8 @@ class AttendanceApp {
       if (serverSuccess) {
         const earlyNote = punchResponse?.timing?.isEarlyLeave ? `\n⚠️ Early Leave: -${punchResponse.timing.earlyLeaveMinutes}m` : '';
         alert(`🏁 PUNCH OUT Recorded!\nGreat work today, ${this.currentEmployee.name}!${earlyNote}`);
-      } else if (confirm('🏁 Punch Out saved locally for auto-sync.\n\nSend logout notice directly to WhatsApp group now?')) {
-        const mapLink = `https://maps.google.com/?q=${this.userCoords.lat},${this.userCoords.lng}`;
-        window.location.href = `whatsapp://send?text=${encodeURIComponent(`Logout ${this.activeSite.shortName}\n${mapLink}`)}`;
+      } else {
+        alert(`📴 PUNCH OUT Saved Offline!\nName: ${this.currentEmployee.name}\nSite: ${this.activeSite.shortName}\n\nServer unreachable — will auto-sync automatically when connection returns.`);
       }
     }
     this.updateButtonStates();
