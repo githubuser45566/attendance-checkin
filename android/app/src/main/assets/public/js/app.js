@@ -1,8 +1,8 @@
 // Smart Attendance Native App Controller v1.1.3 (Stitch Waste Water-Drop Brand Icon)
 
-const APP_VERSION = '1.1.3';
-const APP_WEB_VERSION = '1.1.3.2';
-const NATIVE_VERSION_CODE = 14;
+const APP_VERSION = '1.1.4';
+const APP_WEB_VERSION = '1.1.4.0';
+const NATIVE_VERSION_CODE = 15;
 const PRIMARY_API = 'https://attendance.stitchwaste.in';
 const LOCAL_API = 'http://192.168.1.45:5055';
 const FALLBACK_API = LOCAL_API;
@@ -936,8 +936,13 @@ class AttendanceApp {
       if (!summary.length) {
         monthlyEl.innerHTML = '<p style="color: var(--text-muted); font-size: 13px; text-align: center;">No shifts recorded for this month.</p>';
       } else {
-        monthlyEl.innerHTML = summary.map(r => `
-          <div class="task-card">
+        monthlyEl.innerHTML = summary.map(r => {
+          const canDrill = Boolean(r.phone);
+          const clickAttr = canDrill
+            ? ` onclick="app.viewAdminEmployeeHistory('${this.escHtml(r.phone)}')" style="cursor: pointer;"`
+            : '';
+          return `
+          <div class="task-card"${clickAttr}>
             <div class="task-card-top">
               <div class="task-title">${this.escHtml(r.name)}</div>
               <span class="chip ${r.company === 'sic' ? 'badge-sic-tag' : 'badge-sw-tag'}">${this.escHtml(r.company === 'sic' ? 'SIC' : 'SW')}</span>
@@ -952,8 +957,11 @@ class AttendanceApp {
               ${r.earlyLeaveCount ? `<span class="chip timing-chip-early">🏃 Early: ${r.earlyLeaveCount}</span>` : ''}
             </div>
           </div>
-        `).join('');
+        `;
+        }).join('');
       }
+      this.populateEmployeeSelects();
+      this.loadAdminShiftHistory();
     } catch {
       if (todayEl) todayEl.innerHTML = '<p style="color: var(--danger); font-size: 13px; text-align: center;">Failed to load muster roll.</p>';
     }
@@ -1207,13 +1215,22 @@ class AttendanceApp {
     }
 
     const shiftEmpSel = document.getElementById('admin-shift-emp');
+    const sorted = [...nonAdmins].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
     if (shiftEmpSel) {
       const prev = shiftEmpSel.value;
-      const sorted = [...nonAdmins].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
       shiftEmpSel.innerHTML = sorted
         .map(e => `<option value="${this.escHtml(e.phone)}">${this.escHtml(e.name)}</option>`)
         .join('');
       if (prev) shiftEmpSel.value = prev;
+    }
+
+    const histEmpSel = document.getElementById('admin-history-emp');
+    if (histEmpSel) {
+      const prev = histEmpSel.value;
+      histEmpSel.innerHTML = '<option value="">All Employees</option>' + sorted
+        .map(e => `<option value="${this.escHtml(e.phone)}">${this.escHtml(e.name)}</option>`)
+        .join('');
+      if (prev) histEmpSel.value = prev;
     }
   }
 
@@ -2904,7 +2921,8 @@ class AttendanceApp {
     }
   }
 
-  renderMyShiftHistory(data, summaryEl, listEl, isOffline = false) {
+  renderMyShiftHistory(data, summaryEl, listEl, isOffline = false, opts = {}) {
+    const showEmpName = Boolean(opts?.showEmployeeName);
     const sum = data?.summary || {};
     if (summaryEl) {
       summaryEl.innerHTML = `
@@ -2919,17 +2937,22 @@ class AttendanceApp {
 
     if (!listEl) return;
     const cards = [];
-    const active = data?.activeShift;
-    if (active) {
+    const activeList = Array.isArray(data?.activeShifts)
+      ? data.activeShifts
+      : (data?.activeShift ? [data.activeShift] : []);
+    for (const active of activeList) {
       const inHm = active.loginTime ? active.loginTime.slice(0, 5) : '--:--';
       const siteStr = active.loginSite ? ` @ ${this.escHtml(active.loginSite)}` : '';
       const lateTag = active.shiftTiming?.isLate
         ? `<span class="chip timing-chip-late">⏰ Late +${Number(active.shiftTiming.lateMinutes || 0)}m</span>`
         : '';
+      const titlePrefix = showEmpName && active.employeeName
+        ? `${active.employeeName} • ${active.startDate || ''}`
+        : `${active.startDate || ''}`;
       cards.push(`
         <div class="timeline-item" style="border-left: 3px solid #059669;">
           <div class="timeline-head">
-            <strong>🟢 ${this.escHtml(active.startDate || '')} (On Duty)</strong>
+            <strong>🟢 ${this.escHtml(titlePrefix)} (On Duty)</strong>
             <span>In: ${this.escHtml(inHm)}</span>
           </div>
           <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Currently active${siteStr}</div>
@@ -2948,6 +2971,7 @@ class AttendanceApp {
       const dateLabel = s.isOvernight && s.endDate && s.endDate !== s.startDate
         ? `${s.startDate} → ${s.endDate.slice(5)}`
         : (s.startDate || s.endDate || '');
+      const headLabel = showEmpName && s.employeeName ? `${s.employeeName} • ${dateLabel}` : dateLabel;
       const siteParts = [];
       if (s.loginSite) siteParts.push(`In: ${s.loginSite}`);
       if (s.logoutSite && s.logoutSite !== s.loginSite) siteParts.push(`Out: ${s.logoutSite}`);
@@ -2964,7 +2988,7 @@ class AttendanceApp {
       cards.push(`
         <div class="timeline-item" style="border-left: 3px solid ${borderCol};">
           <div class="timeline-head">
-            <strong>${this.escHtml(dateLabel)}</strong>
+            <strong>${this.escHtml(headLabel)}</strong>
             <span>${this.escHtml(inHm)} – ${this.escHtml(outHm)} • <strong>${this.escHtml(s.durationStr || '0h 0m')}</strong></span>
           </div>
           ${siteLine}
@@ -2977,6 +3001,42 @@ class AttendanceApp {
       listEl.innerHTML = '<p style="color: var(--text-muted); font-size: 13px; text-align: center; padding: 14px 0;">No shifts recorded for this month.</p>';
     } else {
       listEl.innerHTML = `<div style="display:flex;flex-direction:column;gap:8px;">${cards.join('')}</div>`;
+    }
+  }
+
+  async loadAdminShiftHistory() {
+    if (!this.isCurrentUserAdmin()) return;
+    const monthEl = document.getElementById('admin-muster-month');
+    const empSel = document.getElementById('admin-history-emp');
+    const summaryEl = document.getElementById('admin-history-summary');
+    const listEl = document.getElementById('admin-history-list');
+    const istMonth = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 7);
+    const month = monthEl?.value || istMonth;
+    const phone = empSel?.value || '';
+
+    try {
+      const qs = new URLSearchParams({ month });
+      if (phone) qs.set('phone', phone);
+      const res = await fetch(`${this.apiBase}/api/admin/shifts/history?${qs.toString()}`, {
+        headers: this.getAuthHeaders()
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      this.renderMyShiftHistory(data, summaryEl, listEl, false, { showEmployeeName: !phone });
+    } catch {
+      if (listEl) {
+        listEl.innerHTML = '<p style="color: var(--danger); font-size: 13px; text-align: center;">Failed to load employee shift history.</p>';
+      }
+    }
+  }
+
+  viewAdminEmployeeHistory(phone) {
+    const empSel = document.getElementById('admin-history-emp');
+    if (empSel && phone) empSel.value = phone;
+    this.loadAdminShiftHistory();
+    const card = document.getElementById('admin-history-card');
+    if (card && typeof card.scrollIntoView === 'function') {
+      card.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }
 
@@ -3632,13 +3692,15 @@ class AttendanceApp {
     document.getElementById('modal-settings').style.display = 'none';
   }
 
-  async checkForUpdates() {
+  async checkForUpdates(manual = false) {
+    let channelLabel = 'stable';
     try {
       const res = await fetch(`${this.apiBase}/api/app/version?current=${APP_VERSION}`, {
         headers: this.getAuthHeaders()
       });
-      if (!res.ok) return;
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
+      if (data?.channel) channelLabel = data.channel;
       if (data && data.hasUpdate && this.isNewerVersion(data.latestVersion, APP_VERSION)) {
         const directUrl = data.fallbackApkUrl || `${this.apiBase}/downloads/attendance-latest.apk`;
         const isPrivateGitHub = data.apkDownloadUrl && data.apkDownloadUrl.includes('github.com/githubuser45566/attendance-checkin');
@@ -3653,31 +3715,40 @@ class AttendanceApp {
         document.getElementById('update-version-tag').innerText = `Version: v${data.latestVersion}`;
         document.getElementById('update-progress-wrap').style.display = 'none';
         document.getElementById('update-error-box').style.display = 'none';
+        if (manual) this.closeSettings();
         document.getElementById('modal-update').style.display = 'flex';
         return;
       }
-    } catch {}
-    await this.checkOtaWebUpdate();
+    } catch {
+      if (manual) {
+        alert('⚠️ Could not reach update server.');
+        return;
+      }
+    }
+    const otaApplied = await this.checkOtaWebUpdate(manual);
+    if (manual && !otaApplied) {
+      alert(`✅ You are already on the latest version (v${APP_WEB_VERSION}, channel: ${channelLabel}).`);
+    }
   }
 
-  async checkOtaWebUpdate() {
-    if (this._otaChecking) return;
+  async checkOtaWebUpdate(manual = false) {
+    if (this._otaChecking) return false;
     const updater = window.Capacitor?.Plugins?.InAppUpdater;
-    if (!updater || typeof updater.installWebBundle !== 'function') return;
+    if (!updater || typeof updater.installWebBundle !== 'function') return false;
 
     this._otaChecking = true;
     try {
       const res = await fetch(`${this.apiBase}/ota/www-manifest.json`, {
         headers: this.getAuthHeaders()
       });
-      if (!res.ok) return;
+      if (!res.ok) return false;
       const manifest = await res.json();
-      if (!manifest || !manifest.webVersion) return;
-      if (!this.isNewerVersion(manifest.webVersion, APP_WEB_VERSION)) return;
-      if (Number(manifest.minNativeVersionCode || 0) > NATIVE_VERSION_CODE) return;
+      if (!manifest || !manifest.webVersion) return false;
+      if (!this.isNewerVersion(manifest.webVersion, APP_WEB_VERSION)) return false;
+      if (Number(manifest.minNativeVersionCode || 0) > NATIVE_VERSION_CODE) return false;
       const failKey = `app_ota_fail_count:${manifest.webVersion}`;
-      const failCount = parseInt(localStorage.getItem(failKey) || '0', 10) || 0;
-      if (failCount >= 3) return;
+      const failCount = manual ? 0 : (parseInt(localStorage.getItem(failKey) || '0', 10) || 0);
+      if (failCount >= 3) return false;
 
       const bundleUrl = manifest.bundleUrl || `${this.apiBase}/ota/www-bundle.zip`;
       this.logDiag('info', 'OTA_WEB', `Applying web update ${APP_WEB_VERSION} -> ${manifest.webVersion}`);
@@ -3688,12 +3759,14 @@ class AttendanceApp {
           sha256: manifest.sha256 || ''
         });
         localStorage.removeItem(failKey);
+        return true;
       } catch (otaErr) {
         localStorage.setItem(failKey, String(failCount + 1));
         throw otaErr;
       }
     } catch (err) {
       this.logDiag('warn', 'OTA_WEB', err?.message || 'OTA check skipped');
+      return false;
     } finally {
       this._otaChecking = false;
     }
@@ -3806,6 +3879,7 @@ class AttendanceApp {
     const timeEl = document.getElementById('admin-close-time');
     const siteEl = document.getElementById('admin-close-site');
     const reasonEl = document.getElementById('admin-close-reason');
+    const broadcastEl = document.getElementById('admin-close-broadcast');
     const errEl = document.getElementById('admin-close-error');
 
     if (metaEl) {
@@ -3822,6 +3896,7 @@ class AttendanceApp {
       siteEl.value = SITES[preselect] ? preselect : '';
     }
     if (reasonEl) reasonEl.value = 'Admin closed (forgot punch out)';
+    if (broadcastEl) broadcastEl.checked = true;
     if (errEl) {
       errEl.style.display = 'none';
       errEl.innerText = '';
@@ -3891,6 +3966,7 @@ class AttendanceApp {
     const logoutTime = (document.getElementById('admin-close-time')?.value || '').trim();
     const logoutSiteId = (document.getElementById('admin-close-site')?.value || '').trim();
     const reason = (document.getElementById('admin-close-reason')?.value || '').trim() || 'Admin Manual Close';
+    const sendBroadcast = document.getElementById('admin-close-broadcast')?.checked !== false;
     const errEl = document.getElementById('admin-close-error');
     const btn = document.getElementById('btn-submit-admin-close');
 
@@ -3922,7 +3998,8 @@ class AttendanceApp {
           logoutDate,
           logoutTime,
           logoutSiteId,
-          reason
+          reason,
+          sendBroadcast
         })
       });
       const data = await res.json().catch(() => ({}));
@@ -3936,9 +4013,10 @@ class AttendanceApp {
 
       const closed = data.shift || {};
       this.closeAdminShiftModal();
+      const bcastNote = sendBroadcast ? ' • Group notified' : ' • Silent (no broadcast)';
       this.showPushToast(
         'Shift Closed',
-        `${closed.name || shift.name} closed at ${(closed.logoutTime || logoutTime).slice(0, 5)} (${closed.durationStr || 'Done'})`,
+        `${closed.name || shift.name} closed at ${(closed.logoutTime || logoutTime).slice(0, 5)} (${closed.durationStr || 'Done'})${bcastNote}`,
         {}
       );
       await this.loadAdminMuster();

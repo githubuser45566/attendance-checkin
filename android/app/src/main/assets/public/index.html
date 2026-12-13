@@ -350,6 +350,20 @@
             <p style="text-align: center; color: var(--text-muted); font-size: 13px; padding: 12px 0;">Loading monthly roll...</p>
           </div>
         </div>
+
+        <div class="card" id="admin-history-card" style="padding: 14px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px;">
+            <strong style="font-size: 14px;">📜 Employee Past Shifts</strong>
+            <button type="button" class="btn-admin-action" onclick="app.loadAdminShiftHistory()">🔄 Refresh</button>
+          </div>
+          <select id="admin-history-emp" class="form-input" onchange="app.loadAdminShiftHistory()" style="height: 40px; font-size: 13px; margin-bottom: 10px;">
+            <option value="">All Employees</option>
+          </select>
+          <div id="admin-history-summary" class="task-chips" style="margin-bottom: 10px;"></div>
+          <div id="admin-history-list">
+            <p style="text-align: center; color: var(--text-muted); font-size: 13px; padding: 12px 0;">Loading shift history...</p>
+          </div>
+        </div>
       </div>
 
       <footer class="app-footer">
@@ -621,6 +635,9 @@
           </div>
           <button type="button" class="modal-btn btn-secondary" onclick="app.promptAdminAccess()">
             🔑 Admin Console (PIN Unlock)
+          </button>
+          <button type="button" class="modal-btn btn-secondary" onclick="app.checkForUpdates(true)">
+            🔄 Check for App Updates
           </button>
           <button type="button" class="modal-btn btn-secondary" onclick="app.logoutEmployee()" style="color: var(--danger); margin-top: 6px;">
             🚪 Log Out / Change Number
@@ -1001,6 +1018,10 @@
           <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Reason / Note:</label>
           <input type="text" id="admin-close-reason" class="form-input" maxlength="100" value="Admin closed (forgot punch out)" placeholder="e.g. Left site at 18:00, asked in person" style="padding: 10px;">
         </div>
+        <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; margin-bottom: 10px; cursor: pointer; background: #F8FAFC; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px;">
+          <input type="checkbox" id="admin-close-broadcast" checked style="width: 17px; height: 17px; accent-color: #059669;">
+          <span>📢 Send punch-out broadcast to WhatsApp group</span>
+        </label>
         <div id="admin-close-preview" style="font-size: 12px; font-weight: 600; background: #EFF6FF; color: #1E40AF; border: 1px solid #BFDBFE; border-radius: 10px; padding: 9px 10px; margin-bottom: 10px;">
           Duration: --
         </div>
