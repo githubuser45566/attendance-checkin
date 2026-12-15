@@ -1,7 +1,7 @@
 // Smart Attendance Native App Controller v1.1.3 (Stitch Waste Water-Drop Brand Icon)
 
 const APP_VERSION = '1.1.4';
-const APP_WEB_VERSION = '1.1.4.3';
+const APP_WEB_VERSION = '1.1.4.4';
 const NATIVE_VERSION_CODE = 15;
 const LOCAL_RETENTION_DAYS = 61;
 const DURABLE_KEYS = [
@@ -199,6 +199,7 @@ class AttendanceApp {
       this.loadMyTasks();
       this.syncNativeSiteCheckState();
       this.initPushNotifications();
+      this.refreshNotificationCount();
     } else {
       this.syncNativeSiteCheckState();
     }
@@ -302,6 +303,7 @@ class AttendanceApp {
             this.syncNativeSiteCheckState();
             this.flushDiagLogs();
             this.checkOtaWebUpdate();
+            this.refreshNotificationCount();
             if (this.isCurrentUserAdmin() && document.getElementById('screen-admin-dashboard').style.display !== 'none') {
               this.refreshAdminData();
             } else {
@@ -317,6 +319,7 @@ class AttendanceApp {
   handleHardwareBack(capApp) {
     const modalClosers = [
       ['modal-action-confirm', () => this.closeConfirmModal()],
+      ['modal-notifications', () => this.closeNotificationsModal()],
       ['modal-admin-close-shift', () => this.closeAdminShiftModal()],
       ['modal-warning', () => this.closeModal()],
       ['modal-break', () => this.closeBreakModal()],
@@ -452,6 +455,7 @@ class AttendanceApp {
           const body = notification?.body || '';
           const data = notification?.data || {};
           this.showPushToast(title, body, data);
+          this.refreshNotificationCount();
           if (this.isCurrentUserAdmin()) {
             if (this.adminTab === 'muster') this.loadAdminMuster();
             this.loadAdminTasks();
@@ -462,6 +466,7 @@ class AttendanceApp {
 
         push.addListener('pushNotificationActionPerformed', (action) => {
           const data = action?.notification?.data || {};
+          this.refreshNotificationCount();
           this.handlePushNotificationAction(data);
         });
       }
@@ -520,6 +525,113 @@ class AttendanceApp {
     const data = this._lastToastData;
     this.hidePushToast();
     if (data) this.handlePushNotificationAction(data);
+  }
+
+  updateNotificationBadges(count) {
+    const n = Math.max(0, Number(count) || 0);
+    for (const id of ['badge-admin-notifications', 'badge-emp-notifications']) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      if (n > 0) {
+        el.innerText = n > 99 ? '99+' : String(n);
+        el.style.display = 'inline-block';
+      } else {
+        el.style.display = 'none';
+      }
+    }
+  }
+
+  async refreshNotificationCount() {
+    if (!this.sessionToken) return;
+    try {
+      const res = await fetch(`${this.apiBase}/api/notifications?limit=30`, {
+        headers: this.getAuthHeaders()
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      this._cachedNotifications = Array.isArray(data.notifications) ? data.notifications : [];
+      this.updateNotificationBadges(data.unreadCount || 0);
+    } catch {}
+  }
+
+  async openNotificationsModal() {
+    const modal = document.getElementById('modal-notifications');
+    if (modal) modal.style.display = 'flex';
+    // Clear Android launcher icon badge & tray notifications once opened (Option 2B)
+    try {
+      const push = window.Capacitor?.Plugins?.PushNotifications;
+      if (push && typeof push.removeAllDeliveredNotifications === 'function') {
+        await push.removeAllDeliveredNotifications();
+      }
+    } catch {}
+    await this.refreshNotificationFeed(true);
+  }
+
+  closeNotificationsModal() {
+    const modal = document.getElementById('modal-notifications');
+    if (modal) modal.style.display = 'none';
+  }
+
+  async refreshNotificationFeed(markRead = false) {
+    const listEl = document.getElementById('notifications-list');
+    if (!this.sessionToken) return;
+    try {
+      const res = await fetch(`${this.apiBase}/api/notifications?limit=40`, {
+        headers: this.getAuthHeaders()
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const items = Array.isArray(data.notifications) ? data.notifications : [];
+      this._cachedNotifications = items;
+      this.renderNotificationsList(items);
+
+      if (markRead && (data.unreadCount || 0) > 0) {
+        fetch(`${this.apiBase}/api/notifications/read`, {
+          method: 'POST',
+          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({})
+        }).catch(() => {});
+        this.updateNotificationBadges(0);
+      } else {
+        this.updateNotificationBadges(markRead ? 0 : (data.unreadCount || 0));
+      }
+    } catch {
+      if (Array.isArray(this._cachedNotifications) && this._cachedNotifications.length) {
+        this.renderNotificationsList(this._cachedNotifications);
+      } else if (listEl) {
+        listEl.innerHTML = '<p style="text-align: center; color: var(--text-muted); font-size: 13px; padding: 16px 0;">Unable to load alerts offline.</p>';
+      }
+    }
+  }
+
+  renderNotificationsList(items) {
+    const listEl = document.getElementById('notifications-list');
+    if (!listEl) return;
+    if (!items || !items.length) {
+      listEl.innerHTML = '<p style="text-align: center; color: var(--text-muted); font-size: 13px; padding: 20px 0;">No notifications yet.</p>';
+      return;
+    }
+    this._alertItems = items;
+    listEl.innerHTML = items.map((n, idx) => {
+      const ageText = n.createdAt ? this.formatRelativeAge(n.createdAt) : '';
+      const borderCol = n.read ? '#CBD5E1' : '#2563EB';
+      const bg = n.read ? '#FFFFFF' : '#EFF6FF';
+      return `
+        <div class="timeline-item" onclick="app.onNotificationItemTap(${idx})" style="cursor: pointer; border-left: 3px solid ${borderCol}; background: ${bg};">
+          <div class="timeline-head">
+            <strong>${this.escHtml(n.title || 'Notification')}</strong>
+            <span style="font-size: 11px; color: var(--text-muted);">${this.escHtml(ageText)}</span>
+          </div>
+          <div style="font-size: 12px; color: var(--text-muted); margin-top: 3px; line-height: 1.4;">${this.escHtml(n.body || '')}</div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  onNotificationItemTap(idx) {
+    const item = (this._alertItems || [])[idx];
+    this.closeNotificationsModal();
+    if (item?.data) this.handlePushNotificationAction(item.data);
   }
 
   async handlePushNotificationAction(data = {}) {
@@ -962,9 +1074,12 @@ class AttendanceApp {
                 : '';
               const mockWarn = sc.isLikelyMock ? ' • ⚠️ Mock GPS' : '';
               if (sc.inside && !sc.isLikelyMock) {
-                statusHtml = `<span style="color: #059669; font-weight: 600;">🟢 On Site (${this.escHtml(sc.distanceStr || '0m')} • ${this.escHtml(ageText)})</span>${mapsUrl}`;
+                const siteInfo = sc.siteName ? `${this.escHtml(sc.siteName)} • ` : '';
+                const roamTag = sc.relocatedFrom ? ` • moved from ${this.escHtml(sc.relocatedFrom)}` : '';
+                statusHtml = `<span style="color: #059669; font-weight: 600;">🟢 On Site (${siteInfo}${this.escHtml(sc.distanceStr || '0m')}${roamTag} • ${this.escHtml(ageText)})</span>${mapsUrl}`;
               } else {
-                statusHtml = `<span style="color: #DC2626; font-weight: 600;">🔴 Off Site (${this.escHtml(sc.distanceStr || '?')} • ${this.escHtml(ageText)})</span>${this.escHtml(mockWarn)}${mapsUrl}`;
+                const siteInfo = sc.siteName ? `${this.escHtml(sc.siteName)} • ` : '';
+                statusHtml = `<span style="color: #DC2626; font-weight: 600;">🔴 Off Site (${siteInfo}${this.escHtml(sc.distanceStr || '?')} • ${this.escHtml(ageText)})</span>${this.escHtml(mockWarn)}${mapsUrl}`;
               }
             }
             const pingBtn = empPhone

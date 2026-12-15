@@ -119,6 +119,7 @@
           <span id="admin-header-phone" style="font-size: 12px; color: var(--text-muted); font-family: monospace;">+91 --</span>
         </div>
         <div class="app-actions" style="display: flex; gap: 6px;">
+          <button type="button" id="btn-admin-notifications" class="icon-btn" title="Notifications & Alerts" onclick="app.openNotificationsModal()" style="position: relative;">🔔<span id="badge-admin-notifications" style="display: none; position: absolute; top: -2px; right: -2px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; background: #DC2626; color: #fff; font-size: 10px; font-weight: 800; line-height: 17px; text-align: center;">0</span></button>
           <button type="button" class="icon-btn" title="Change Admin PIN" onclick="app.openChangePinModal()">🔑</button>
           <button type="button" class="icon-btn" title="Refresh Data" onclick="app.refreshAdminData()">🔄</button>
           <button type="button" class="icon-btn" title="Log Out" onclick="app.logoutEmployee()" style="color: var(--danger);">🚪</button>
@@ -388,7 +389,8 @@
           <span class="org-indicator" id="dash-org-badge">Stitch Waste</span>
           <span class="employee-name" id="dash-emp-name">Loading...</span>
         </div>
-        <div class="app-actions">
+        <div class="app-actions" style="display: flex; gap: 6px;">
+          <button type="button" id="btn-emp-notifications" class="icon-btn" title="Notifications & Alerts" onclick="app.openNotificationsModal()" style="position: relative;">🔔<span id="badge-emp-notifications" style="display: none; position: absolute; top: -2px; right: -2px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; background: #DC2626; color: #fff; font-size: 10px; font-weight: 800; line-height: 17px; text-align: center;">0</span></button>
           <button type="button" id="btn-open-settings" class="icon-btn" title="Settings" onclick="app.openSettings()">⚙️</button>
         </div>
       </header>
@@ -1048,6 +1050,23 @@
           <button type="button" class="modal-btn btn-confirm" id="confirm-modal-ok" style="background: #059669;">
             Confirm
           </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 18. NOTIFICATIONS & ALERTS INBOX MODAL -->
+    <div id="modal-notifications" class="modal-overlay" style="display: none; z-index: 10040;">
+      <div class="modal-sheet" style="text-align: left; max-height: 82vh; display: flex; flex-direction: column;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+          <h3 style="margin: 0; font-size: 17px;">🔔 Notifications &amp; Alerts</h3>
+          <button type="button" onclick="app.closeNotificationsModal()" style="background: none; border: none; font-size: 20px; cursor: pointer;">✕</button>
+        </div>
+        <div id="notifications-list" style="overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 8px; padding-right: 2px;">
+          <p style="text-align: center; color: var(--text-muted); font-size: 13px; padding: 16px 0;">Loading alerts...</p>
+        </div>
+        <div class="modal-actions" style="margin-top: 12px;">
+          <button type="button" class="modal-btn btn-cancel" onclick="app.refreshNotificationFeed()">🔄 Refresh</button>
+          <button type="button" class="modal-btn btn-confirm" onclick="app.closeNotificationsModal()" style="background: #2563EB;">Done</button>
         </div>
       </div>
     </div>
