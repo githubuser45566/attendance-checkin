@@ -3,19 +3,17 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Smart Attendance Check-In - Devasya</title>
+  <title>Attendance Moved to Smart Attendance App</title>
   <style>
     :root {
       --primary: #128C7E;
       --primary-dark: #075E54;
-      --accent: #25D366;
-      --danger: #e53935;
-      --danger-dark: #c62828;
-      --warning: #f59e0b;
+      --accent: #2563EB;
+      --accent-dark: #1D4ED8;
       --bg: #f0f2f5;
       --card-bg: #ffffff;
       --text: #111b21;
-      --text-muted: #667781;
+      --text-muted: #54656f;
       --border: #e9edef;
     }
     * {
@@ -28,7 +26,7 @@
       background-color: var(--bg);
       color: var(--text);
       display: flex;
-      flex-direction: column;
+      justify-content: center;
       align-items: center;
       min-height: 100vh;
       padding: 16px;
@@ -42,8 +40,8 @@
     }
     .header {
       background: linear-gradient(135deg, var(--primary), var(--primary-dark));
-      color: white;
-      padding: 20px 16px;
+      color: #ffffff;
+      padding: 22px 18px;
       border-radius: 16px;
       text-align: center;
       box-shadow: 0 4px 12px rgba(7, 94, 84, 0.2);
@@ -51,921 +49,109 @@
     .header h1 {
       font-size: 20px;
       font-weight: 700;
-      margin-bottom: 4px;
+      margin-bottom: 6px;
     }
     .header p {
       font-size: 13px;
-      opacity: 0.9;
+      opacity: 0.92;
     }
     .card {
       background: var(--card-bg);
       border-radius: 16px;
-      padding: 18px 16px;
+      padding: 22px 18px;
+      border: 1px solid var(--border);
       box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
-      border: 1px solid var(--border);
-    }
-    .time-badge {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      background: #f7f9fa;
-      padding: 12px 14px;
-      border-radius: 12px;
-      margin-bottom: 14px;
-      border: 1px solid var(--border);
-    }
-    .time-badge .clock {
-      font-size: 22px;
-      font-weight: 700;
-      color: var(--primary-dark);
-      letter-spacing: 0.5px;
-    }
-    .time-badge .date {
-      font-size: 12px;
-      color: var(--text-muted);
-      text-align: right;
-    }
-    /* Location & Integrity Box */
-    .location-box {
-      border: 1.5px dashed #cbd5e1;
-      border-radius: 12px;
-      padding: 12px;
-      text-align: center;
-      margin-bottom: 12px;
-      transition: all 0.2s ease;
-      background: #fafafa;
-    }
-    .location-box.acquired {
-      border-color: var(--accent);
-      background: #e8f5e9;
-    }
-    .location-box.warning {
-      border-color: var(--warning);
-      background: #fffbeb;
-    }
-    .location-box.error {
-      border-color: var(--danger);
-      background: #ffebee;
-    }
-    .loc-icon {
-      font-size: 22px;
-      margin-bottom: 2px;
-    }
-    .loc-status {
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--text);
-      margin-bottom: 2px;
-    }
-    .loc-coords {
-      font-size: 11px;
-      color: var(--text-muted);
-      font-family: monospace;
-    }
-    .integrity-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      margin-top: 6px;
-      padding: 3px 8px;
-      border-radius: 10px;
-      font-size: 10px;
-      font-weight: 600;
-      background: rgba(0, 0, 0, 0.05);
-      color: var(--text);
-    }
-    .integrity-pill.verified {
-      background: #dcfce7;
-      color: #15803d;
-    }
-    .integrity-pill.warning {
-      background: #fef3c7;
-      color: #b45309;
-    }
-    .retry-btn {
-      margin-top: 8px;
-      background: white;
-      border: 1px solid #cbd5e1;
-      padding: 5px 12px;
-      border-radius: 8px;
-      font-size: 11px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    /* Geofence Card */
-    .geofence-badge {
-      display: flex;
-      align-items: flex-start;
-      gap: 12px;
-      padding: 14px;
-      border-radius: 12px;
-      margin-bottom: 16px;
-      border: 1.5px solid var(--border);
-      background: #fafafa;
-      text-align: left;
-      transition: all 0.3s ease;
-    }
-    .geofence-badge.inside {
-      border-color: #25D366;
-      background: #e8f5e9;
-    }
-    .geofence-badge.outside {
-      border-color: #ef5350;
-      background: #ffebee;
-    }
-    .geofence-badge.test-mode {
-      border-color: #f59e0b;
-      background: #fffbeb;
-    }
-    .geofence-icon {
-      font-size: 26px;
-      flex-shrink: 0;
-      line-height: 1;
-      margin-top: 2px;
-    }
-    .geofence-text {
-      flex-grow: 1;
-    }
-    .geofence-title {
-      font-size: 14px;
-      font-weight: 700;
-      margin-bottom: 3px;
-      color: var(--text);
-    }
-    .geofence-desc {
-      font-size: 12px;
-      color: var(--text-muted);
-      line-height: 1.45;
-    }
-    .admin-toggle-btn {
-      display: none;
-      margin-top: 8px;
-      background: white;
-      border: 1px solid #f59e0b;
-      color: #b45309;
-      padding: 5px 12px;
-      border-radius: 6px;
-      font-size: 11px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .btn-group {
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 14px;
+      text-align: center;
     }
-    .action-btn {
+    .badge {
+      display: inline-block;
+      margin: 0 auto;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: #FEF3C7;
+      color: #92400E;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .msg {
+      font-size: 15px;
+      line-height: 1.55;
+      color: var(--text);
+    }
+    .msg-hi {
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--text-muted);
+      background: #f8fafc;
+      border-radius: 10px;
+      padding: 12px;
+      border: 1px solid var(--border);
+    }
+    .btn-download {
+      display: inline-block;
       width: 100%;
-      padding: 16px;
-      border: none;
-      border-radius: 14px;
+      padding: 14px 18px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-dark));
+      color: #ffffff;
+      text-decoration: none;
       font-size: 16px;
       font-weight: 700;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 10px;
-      color: white;
-      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.12);
-      transition: transform 0.1s, opacity 0.2s;
-      -webkit-tap-highlight-color: transparent;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
     }
-    .action-btn:active {
-      transform: scale(0.98);
+    .btn-download:active {
+      transform: scale(0.99);
     }
-    .action-btn:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-      box-shadow: none;
-    }
-    .btn-login {
-      background: linear-gradient(135deg, #25D366, #128C7E);
-    }
-    .btn-logout {
-      background: linear-gradient(135deg, #ef5350, #c62828);
-    }
-    .instructions {
-      font-size: 12px;
+    .steps {
+      text-align: left;
+      font-size: 13px;
       color: var(--text-muted);
-      line-height: 1.5;
-      padding: 4px;
-    }
-    .instructions ol {
+      line-height: 1.6;
       padding-left: 18px;
-      margin-top: 6px;
-    }
-    .instructions li {
-      margin-bottom: 4px;
     }
     .footer {
       text-align: center;
-      font-size: 11px;
+      font-size: 12px;
       color: var(--text-muted);
-      margin-top: 8px;
     }
   </style>
 </head>
 <body>
-
   <div class="container">
-    <!-- Header -->
     <div class="header">
-      <h1 id="header-title" onclick="onHeaderSecretTap()" style="cursor: pointer; -webkit-tap-highlight-color: transparent;">Daily Attendance Check-In</h1>
-      <p id="header-subtitle">Devasya City Centre, Shahdara | दैनिक उपस्थिति पंच</p>
+      <h1>Smart Attendance App</h1>
+      <p>Stitch Waste / SIC Official Check-In</p>
     </div>
 
-    <!-- Main Card -->
     <div class="card">
-      <!-- Live Clock -->
-      <div class="time-badge">
-        <div>
-          <div style="font-size: 10px; text-transform: uppercase; color: var(--text-muted); font-weight: 600;">Current Time</div>
-          <div class="clock" id="live-clock">--:--:--</div>
-        </div>
-        <div class="date" id="live-date">Loading date...</div>
-      </div>
-
-      <!-- Live Location GPS Box with Hardware Integrity -->
-      <div class="location-box" id="loc-box">
-        <div class="loc-icon" id="loc-icon">🛰️</div>
-        <div class="loc-status" id="loc-status">Detecting Hardware GPS...</div>
-        <div class="loc-coords" id="loc-coords">Please allow location permission when prompted</div>
-        <div class="integrity-pill" id="integrity-pill" style="display: none;">🛡️ Checking Sensor Integrity...</div>
-        <div>
-          <button type="button" class="retry-btn" id="retry-btn" style="display: none;" onclick="acquireLocation()">Try Again (पुनः प्रयास करें)</button>
-        </div>
-      </div>
-
-      <!-- Workplace Geofence Status -->
-      <div class="geofence-badge" id="geofence-box">
-        <div class="geofence-icon" id="geofence-icon" onclick="onHeaderSecretTap()" style="cursor: pointer; -webkit-tap-highlight-color: transparent;">🏢</div>
-        <div class="geofence-text">
-          <div class="geofence-title" id="geofence-title">Devasya City Centre</div>
-          <div class="geofence-desc" id="geofence-desc">Awaiting GPS verification... / जीपीएस लोकेशन जांची जा रही है...</div>
-          <button type="button" class="admin-toggle-btn" id="admin-bypass-btn" onclick="toggleAdminBypass()">🛠️ Admin Test Mode</button>
-        </div>
-      </div>
-
-      <!-- Action Buttons -->
-      <div class="btn-group">
-        <button class="action-btn btn-login" id="btn-login" onclick="sendPunch('Login')" disabled>
-          <span>🟢</span> PUNCH IN / लॉगिन
-        </button>
-        <button class="action-btn btn-logout" id="btn-logout" onclick="sendPunch('Logout')" disabled>
-          <span>🔴</span> PUNCH OUT / लॉगआउट
-        </button>
-      </div>
-    </div>
-
-    <!-- Instruction Guide -->
-    <div class="card instructions">
-      <strong>📌 How it works (उपस्थिति कैसे दर्ज करें):</strong>
-      <ol>
-        <li>Open or bookmark this check-in page on your mobile phone (कार्यस्थल पर इस लिंक को खोलें).</li>
-        <li>Allow location permission in your browser (ब्राउज़र में लोकेशन की अनुमति दें).</li>
-        <li>Ensure you are within your designated workplace boundary (कार्यस्थल सीमा के भीतर रहें).</li>
-        <li>Tap <strong>PUNCH IN</strong> when arriving or <strong>PUNCH OUT</strong> when leaving.</li>
-        <li>WhatsApp will open with your verified punch text. Select <strong>Daily Attendance SIC/SW</strong> and tap <strong>Send</strong>.</li>
+      <div class="badge">Web Check-In Retired</div>
+      <p class="msg">
+        Web browser &amp; WhatsApp text check-in has been retired.<br>
+        Please install and use the <strong>Smart Attendance</strong> Android app for all Login, Logout, Break, and Task updates.
+      </p>
+      <p class="msg-hi">
+        वेब लिंक और व्हाट्सएप मैसेज से हाजिरी लगाना अब बंद कर दिया गया है।<br>
+        कृपया Login / Logout और ब्रेक दर्ज करने के लिए नीचे दिए गए बटन से <strong>Smart Attendance App</strong> डाउनलोड और इंस्टॉल करें।
+      </p>
+      <a class="btn-download" href="https://attendance.stitchwaste.in/downloads/attendance-latest.apk">
+        Download Smart Attendance App (APK)
+      </a>
+      <ol class="steps">
+        <li>Tap <strong>Download Smart Attendance App (APK)</strong> above and install it.</li>
+        <li>Open the app and verify using your registered mobile number &amp; WhatsApp OTP.</li>
+        <li>Use the app directly on-site for Punch In, Break, and Punch Out.</li>
       </ol>
     </div>
 
-    <div class="footer" id="app-footer">
-      Powered by Stitch Waste Automated Attendance System
-    </div>
+    <p class="footer">Need help? Contact Admin on WhatsApp.</p>
   </div>
 
   <script>
-    // Multi-Site Workplace Registry
-    const SITES = {
-      'devasya': {
-        id: 'devasya',
-        company: 'Stitch Waste',
-        name: 'Devasya City Centre, Shahdara',
-        shortName: 'Devasya City Centre',
-        punchName: 'Devasya City Centre',
-        address: 'Devasya City Centre, Shahdara, Delhi',
-        lat: 28.6552641,
-        lng: 77.3000944,
-        radiusMeters: 150
-      },
-      'office': {
-        id: 'office',
-        company: 'Stitch Waste',
-        name: 'SW Office',
-        shortName: 'SW Office',
-        punchName: 'SW Office',
-        address: 'A-120, IP Ext, Chander Vihar, New Delhi 110092',
-        lat: 28.6341896,
-        lng: 77.2984507,
-        radiusMeters: 120
-      },
-      'npcl_kp1': {
-        id: 'npcl_kp1',
-        company: 'SIC Technology',
-        name: 'NPCL KP-1, Greater Noida',
-        shortName: 'NPCL KP-1',
-        punchName: 'NPCL KP1 Greater Noida',
-        address: 'Noida Power Company (NPCL), Knowledge Park I, Greater Noida, UP 201310',
-        lat: 28.4683085,
-        lng: 77.5050581,
-        radiusMeters: 250
-      },
-      'npcl_kp2': {
-        id: 'npcl_kp2',
-        company: 'SIC Technology',
-        name: 'NPCL KP-2, Greater Noida',
-        shortName: 'NPCL KP-2',
-        punchName: 'NPCL KP2 Greater Noida',
-        address: 'NPCL Substation, Knowledge Park II, Greater Noida, UP 201310',
-        lat: 28.4601248,
-        lng: 77.4924289,
-        radiusMeters: 250
-      },
-      'npcl_kp3': {
-        id: 'npcl_kp3',
-        company: 'SIC Technology',
-        name: 'NPCL KP-3, Greater Noida',
-        shortName: 'NPCL KP-3',
-        punchName: 'NPCL KP3 Greater Noida',
-        address: 'NPCL Substation / STP, Knowledge Park III, Greater Noida, UP 201310',
-        lat: 28.4775046,
-        lng: 77.4858642,
-        radiusMeters: 250
-      },
-      'npcl_kp4': {
-        id: 'npcl_kp4',
-        company: 'SIC Technology',
-        name: 'NPCL KP-4, Greater Noida',
-        shortName: 'NPCL KP-4',
-        punchName: 'NPCL KP4 Greater Noida',
-        address: 'NPCL Corporate Office, Knowledge Park IV, Greater Noida, UP 201310',
-        lat: 28.4875107,
-        lng: 77.5333647,
-        radiusMeters: 250
-      },
-      'npcl_sigma4': {
-        id: 'npcl_sigma4',
-        company: 'SIC Technology',
-        name: 'NPCL Sigma-4, Greater Noida',
-        shortName: 'NPCL Sigma-4',
-        punchName: 'NPCL Sigma4 Greater Noida',
-        address: 'NPCL Substation, Sigma IV, Greater Noida, UP 201310',
-        lat: 28.4525252,
-        lng: 77.5600518,
-        radiusMeters: 250
-      },
-      'npcl_surajpur': {
-        id: 'npcl_surajpur',
-        company: 'SIC Technology',
-        name: 'NPCL Surajpur Substation',
-        shortName: 'NPCL Surajpur',
-        punchName: 'NPCL Surajpur Greater Noida',
-        address: 'NPCL Substation, Surajpur, Greater Noida',
-        lat: 28.504950,
-        lng: 77.461210,
-        radiusMeters: 250
-      }
-    };
-
-    // Determine initial active site from URL query (?site=office, ?site=devasya, etc.)
-    const urlParams = new URLSearchParams(window.location.search);
-    const siteParam = (urlParams.get('site') || '').toLowerCase().trim();
-    const siteLockedByUrl = Boolean(siteParam && SITES[siteParam]);
-    let activeSite = siteLockedByUrl ? SITES[siteParam] : SITES['devasya'];
-
-    function applySiteUI(site) {
-      const company = site.company || 'Stitch Waste';
-      document.title = `${company} Attendance - ${site.shortName}`;
-      const headerSub = document.getElementById('header-subtitle');
-      if (headerSub) headerSub.innerText = `${site.name} | दैनिक उपस्थिति पंच`;
-      const footerEl = document.getElementById('app-footer');
-      if (footerEl) footerEl.innerText = `Powered by ${company} Automated Attendance System`;
-    }
-
-    // Apply UI labels immediately
-    applySiteUI(activeSite);
-
-    const GPS_MAX_AGE_MS = 30000;
-    let userCoords = null;
-    let userDistance = null;
-    let isInsideGeofence = false;
-    let adminBypass = false;
-    let gpsWatchId = null;
-    let gpsIntegrity = { verified: false, reasons: [], has3DFix: false };
-
-    // Clock updater
-    function updateClock() {
-      const now = new Date();
-      document.getElementById('live-clock').innerText = now.toLocaleTimeString('en-GB', { hour12: false });
-      document.getElementById('live-date').innerText = now.toLocaleDateString('en-GB', {
-        weekday: 'short',
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric'
-      });
-    }
-    setInterval(updateClock, 1000);
-    updateClock();
-
-    // Haversine formula to calculate distance in meters
-    function calculateDistance(lat1, lon1, lat2, lon2) {
-      const R = 6371e3; // Earth radius in meters
-      const toRad = deg => (deg * Math.PI) / 180;
-      const dLat = toRad(lat2 - lat1);
-      const dLon = toRad(lon2 - lon1);
-      const a =
-        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
-        Math.sin(dLon / 2) * Math.sin(dLon / 2);
-      const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-      return Math.round(R * c);
-    }
-
-    // Hardware GPS Anti-Spoofing & Sensor Integrity Verification
-    function verifyGpsIntegrity(position) {
-      const reasons = [];
-      const accuracy = Math.round(position.coords.accuracy);
-      const ageMs = Date.now() - position.timestamp;
-
-      // 1. Browser automation / emulator detection
-      if (navigator.webdriver) {
-        reasons.push('Automated browser environment detected');
-      }
-
-      // 2. Mock location bounds
-      // Mock location apps commonly return artificial 0.0m or negative accuracy
-      if (accuracy <= 0) {
-        reasons.push('Invalid GPS accuracy (0m). Hardware satellite lock missing');
-      } else if (accuracy > 120) {
-        reasons.push(`Low-accuracy cellular signal (±${accuracy}m). Satellite GPS required`);
-      }
-
-      // 3. Stale GPS cache check
-      if (ageMs > 45000) {
-        reasons.push(`Stale GPS fix (${Math.round(ageMs / 1000)}s old). Fresh satellite fix needed`);
-      }
-
-      // 4. Coordinates sanity
-      const lat = position.coords.latitude;
-      const lng = position.coords.longitude;
-      if (!Number.isFinite(lat) || !Number.isFinite(lng) || !Number.isFinite(accuracy)) {
-        reasons.push('Invalid GPS reading received');
-      } else if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
-        reasons.push('Out-of-bounds coordinates detected');
-      }
-
-      const has3DFix = position.coords.altitude !== null && position.coords.altitude !== undefined;
-
-      return {
-        verified: reasons.length === 0,
-        reasons,
-        accuracy,
-        altitude: has3DFix ? Math.round(position.coords.altitude) : null,
-        has3DFix,
-        timestamp: position.timestamp
-      };
-    }
-
-    // Update Geofence UI and Button States
-    function updateGeofenceUI() {
-      const geoBox = document.getElementById('geofence-box');
-      const geoIcon = document.getElementById('geofence-icon');
-      const geoTitle = document.getElementById('geofence-title');
-      const geoDesc = document.getElementById('geofence-desc');
-      const adminBtn = document.getElementById('admin-bypass-btn');
-      const btnLogin = document.getElementById('btn-login');
-      const btnLogout = document.getElementById('btn-logout');
-
-      if (!userCoords) {
-        geoBox.className = 'geofence-badge';
-        geoIcon.innerText = '🏢';
-        geoTitle.innerText = activeSite.shortName;
-        geoDesc.innerText = 'Waiting for GPS location... / जीपीएस लोकेशन का इंतज़ार है...';
-        adminBtn.style.display = 'none';
-        btnLogin.disabled = true;
-        btnLogout.disabled = true;
-        return;
-      }
-
-      // If URL did not lock a specific site, auto-detect closest matching site from all registered sites
-      if (!siteLockedByUrl) {
-        let matchedSite = null;
-        let minMatchedDistance = Infinity;
-        let closestSite = activeSite;
-        let minDistance = Infinity;
-
-        for (const s of Object.values(SITES)) {
-          const d = calculateDistance(userCoords.lat, userCoords.lng, s.lat, s.lng);
-          if (d <= s.radiusMeters && d < minMatchedDistance) {
-            minMatchedDistance = d;
-            matchedSite = s;
-          }
-          if (d < minDistance) {
-            minDistance = d;
-            closestSite = s;
-          }
-        }
-        activeSite = matchedSite || closestSite;
-        applySiteUI(activeSite);
-      }
-
-      userDistance = calculateDistance(userCoords.lat, userCoords.lng, activeSite.lat, activeSite.lng);
-      isInsideGeofence = userDistance <= activeSite.radiusMeters;
-      const distStr = userDistance >= 1000 ? `${(userDistance / 1000).toFixed(2)} km` : `${userDistance}m`;
-      const retryBtn = document.getElementById('retry-btn');
-
-      if (isInsideGeofence && gpsIntegrity.verified) {
-        geoBox.className = 'geofence-badge inside';
-        geoIcon.innerText = '🏢';
-        geoTitle.innerText = `Verified On-Site: ${activeSite.shortName}`;
-        geoDesc.innerHTML = `कार्यस्थल सीमा के भीतर (~${distStr} away, limit: ${activeSite.radiusMeters}m).<br>Hardware GPS & Workplace verified.`;
-        adminBtn.style.display = 'none';
-        if (retryBtn) retryBtn.style.display = 'none';
-        btnLogin.disabled = false;
-        btnLogout.disabled = false;
-      } else if (adminBypass) {
-        geoBox.className = 'geofence-badge test-mode';
-        geoIcon.innerText = '🧪';
-        geoTitle.innerText = 'Admin Test Mode Active (परीक्षण मोड)';
-        geoDesc.innerHTML = `Location: ${distStr} away from ${activeSite.shortName}.<br><strong>Off-site punch enabled for verification only.</strong>`;
-        adminBtn.innerText = 'Disable Test Mode (बंद करें)';
-        adminBtn.style.display = 'inline-block';
-        if (retryBtn) {
-          retryBtn.innerText = 'Refresh GPS (लोकेशन ताज़ा करें)';
-          retryBtn.style.display = 'inline-block';
-        }
-        btnLogin.disabled = false;
-        btnLogout.disabled = false;
-      } else if (!gpsIntegrity.verified) {
-        geoBox.className = 'geofence-badge outside';
-        geoIcon.innerText = '⚠️';
-        geoTitle.innerText = 'GPS Integrity Check Failed';
-        geoDesc.innerHTML = `${gpsIntegrity.reasons.join('. ')}.<br><span style="color:#c62828;">जीपीएस सिग्नल कमजोर या संदिग्ध है। कृपया खुले आसमान के नीचे आकर पुनः प्रयास करें।</span>`;
-        adminBtn.style.display = 'none';
-        if (retryBtn) {
-          retryBtn.innerText = 'Refresh GPS (लोकेशन ताज़ा करें)';
-          retryBtn.style.display = 'inline-block';
-        }
-        btnLogin.disabled = true;
-        btnLogout.disabled = true;
-      } else {
-        geoBox.className = 'geofence-badge outside';
-        geoIcon.innerText = '🚫';
-        geoTitle.innerText = `Outside Workplace Boundary`;
-        geoDesc.innerHTML = `You are <strong>${distStr}</strong> away from ${activeSite.shortName}. Attendance is strictly allowed within ${activeSite.radiusMeters}m of the site.<br>Forgot to punch out before leaving? <strong>Ask your Admin/Supervisor in person to close your shift.</strong><br><span style="color:#c62828;">आप कार्यस्थल से ${distStr} दूर हैं। यदि लॉगआउट करना भूल गए हैं, तो कृपया एडमिन से व्यक्तिगत रूप से शिफ्ट बंद करने के लिए कहें।</span>`;
-        adminBtn.style.display = 'none';
-        if (retryBtn) {
-          retryBtn.innerText = 'Refresh GPS (लोकेशन ताज़ा करें)';
-          retryBtn.style.display = 'inline-block';
-        }
-        btnLogin.disabled = true;
-        btnLogout.disabled = true;
-      }
-    }
-
-    // Admin Mode Secret Access & Cryptographic Authentication
-    // Passwords are verified via irreversible SHA-256 hashes (plaintext passwords are never stored in code)
-    const ADMIN_HASHES = new Set([
-      '72d9949685c503f44fefcc768b58eb56b53054d62329ed090a5f5b188742e53d',
-      '6051fc84a7a0d74c225fb18a496b09952da5642e60723ecae543298edd7d82d6',
-      '30ee51de4670c6f3ee4e69d4ea7ae430149eff03ba6c9bace1aaca3da43f755e',
-      'a20278404d1c1544de193dbe6eeb66f91f61d2f99dd3decde8d7dfaed41b0cfc'
-    ]);
-    let headerTapCount = 0;
-    let lastHeaderTapTime = 0;
-    let adminFailedAttempts = 0;
-    let adminLockoutUntil = 0;
-
-    // Pure-JS SHA-256 fallback (ensures compatibility even when crypto.subtle is unavailable)
-    function sha256HexSync(asciiOrUtf8) {
-      const bytes = new TextEncoder().encode(asciiOrUtf8);
-      const K = [
-        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
-      ];
-      const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
-      const bitLen = bytes.length * 8;
-      const paddedLen = Math.ceil((bytes.length + 9) / 64) * 64;
-      const padded = new Uint8Array(paddedLen);
-      padded.set(bytes);
-      padded[bytes.length] = 0x80;
-      const view = new DataView(padded.buffer);
-      view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
-      view.setUint32(paddedLen - 4, bitLen >>> 0, false);
-
-      const w = new Uint32Array(64);
-      const rotr = (x, n) => (x >>> n) | (x << (32 - n));
-      for (let off = 0; off < paddedLen; off += 64) {
-        for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4, false);
-        for (let i = 16; i < 64; i++) {
-          const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
-          const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
-          w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
-        }
-        let [a, b, c, d, e, f, g, h] = H;
-        for (let i = 0; i < 64; i++) {
-          const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
-          const ch = (e & f) ^ ((~e) & g);
-          const t1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
-          const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
-          const maj = (a & b) ^ (a & c) ^ (b & c);
-          const t2 = (S0 + maj) >>> 0;
-          h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
-        }
-        H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
-        H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
-      }
-      return H.map(v => v.toString(16).padStart(8, '0')).join('');
-    }
-
-    async function hashAdminInput(str) {
-      if (window.crypto && crypto.subtle) {
-        const msgUint8 = new TextEncoder().encode(str);
-        const hashBuffer = await crypto.subtle.digest('SHA-256', msgUint8);
-        return Array.from(new Uint8Array(hashBuffer)).map(b => b.toString(16).padStart(2, '0')).join('');
-      }
-      return sha256HexSync(str);
-    }
-
-    async function handleAdminSecretTrigger() {
-      if (adminBypass) {
-        if (confirm('Admin Test Mode is currently active.\nDo you want to turn it OFF and restore strict geofencing?\n(एडमिन टेस्ट मोड बंद करें?)')) {
-          adminBypass = false;
-          updateGeofenceUI();
-          alert('Admin Test Mode disabled (एडमिन टेस्ट मोड बंद हो गया).');
-        }
-        return;
-      }
-
-      if (Date.now() < adminLockoutUntil) {
-        const waitSec = Math.ceil((adminLockoutUntil - Date.now()) / 1000);
-        alert(`🔒 Too many incorrect attempts. Try again in ${waitSec}s.`);
-        return;
-      }
-
-      const inputPassword = prompt('🔒 Admin Access Required\nEnter Admin Password to enable Test Mode:\n(एडमिन टेस्ट मोड के लिए पासवर्ड दर्ज करें)');
-      if (inputPassword === null) return; // user cancelled
-
-      const hashedInput = await hashAdminInput(inputPassword.trim());
-      if (ADMIN_HASHES.has(hashedInput)) {
-        adminFailedAttempts = 0;
-        adminLockoutUntil = 0;
-        adminBypass = true;
-        updateGeofenceUI();
-        alert('✅ Admin Test Mode Enabled.\nOff-site test punch is active for verification.');
-      } else {
-        adminFailedAttempts++;
-        if (adminFailedAttempts >= 5) {
-          adminLockoutUntil = Date.now() + 60000;
-          adminFailedAttempts = 0;
-          alert('❌ Too many incorrect attempts. Locked for 60 seconds.');
-        } else {
-          alert('❌ Incorrect Password. Access denied (गलत पासवर्ड).');
-        }
-      }
-    }
-
-    // Secret trigger: Tap header title or site icon 5 times within 2.5 seconds
-    function onHeaderSecretTap() {
-      const now = Date.now();
-      if (now - lastHeaderTapTime > 2500) {
-        headerTapCount = 0;
-      }
-      lastHeaderTapTime = now;
-      headerTapCount++;
-
-      if (headerTapCount >= 5) {
-        headerTapCount = 0;
-        handleAdminSecretTrigger();
-      }
-    }
-
-    // Toggle button handler (when button is visible in test mode)
-    function toggleAdminBypass() {
-      handleAdminSecretTrigger();
-    }
-
-    // Optional query parameter ?admin=1 or ?test=1 prompts password
-    if (urlParams.get('admin') === '1' || urlParams.get('test') === '1') {
-      window.addEventListener('DOMContentLoaded', () => {
-        setTimeout(handleAdminSecretTrigger, 1000);
-      });
-    }
-
-    function stopLocationWatch() {
-      if (gpsWatchId !== null && navigator.geolocation) {
-        navigator.geolocation.clearWatch(gpsWatchId);
-        gpsWatchId = null;
-      }
-    }
-
-    function applyPositionUpdate(position) {
-      const locBox = document.getElementById('loc-box');
-      const locIcon = document.getElementById('loc-icon');
-      const locStatus = document.getElementById('loc-status');
-      const locCoords = document.getElementById('loc-coords');
-      const integrityPill = document.getElementById('integrity-pill');
-
-      const hasAlt = position.coords.altitude !== null && position.coords.altitude !== undefined;
-      userCoords = {
-        lat: parseFloat(position.coords.latitude.toFixed(6)),
-        lng: parseFloat(position.coords.longitude.toFixed(6)),
-        accuracy: Math.round(position.coords.accuracy),
-        altitude: hasAlt ? Math.round(position.coords.altitude) : null,
-        timestamp: position.timestamp || Date.now()
-      };
-
-      gpsIntegrity = verifyGpsIntegrity(position);
-
-      if (gpsIntegrity.verified) {
-        locBox.className = 'location-box acquired';
-        locIcon.innerText = '📍';
-        locStatus.innerText = `Hardware GPS Locked (सत्यापित)`;
-        locCoords.innerText = `${userCoords.lat}, ${userCoords.lng} (Accuracy: ±${userCoords.accuracy}m)`;
-        integrityPill.className = 'integrity-pill verified';
-        integrityPill.innerText = `🛡️ Live Satellite Lock ${gpsIntegrity.has3DFix ? `(Alt: ${gpsIntegrity.altitude}m)` : ''}`;
-        integrityPill.style.display = 'inline-flex';
-      } else {
-        locBox.className = 'location-box warning';
-        locIcon.innerText = '⚠️';
-        locStatus.innerText = `GPS Accuracy Warning (±${userCoords.accuracy}m)`;
-        locCoords.innerText = `${userCoords.lat}, ${userCoords.lng}`;
-        integrityPill.className = 'integrity-pill warning';
-        integrityPill.innerText = `⚠️ Low Accuracy / Mock Suspected`;
-        integrityPill.style.display = 'inline-flex';
-      }
-
-      updateGeofenceUI();
-    }
-
-    function handleLocationError(error) {
-      const locBox = document.getElementById('loc-box');
-      const locIcon = document.getElementById('loc-icon');
-      const locStatus = document.getElementById('loc-status');
-      const locCoords = document.getElementById('loc-coords');
-      const integrityPill = document.getElementById('integrity-pill');
-      const retryBtn = document.getElementById('retry-btn');
-
-      locBox.className = 'location-box error';
-      locIcon.innerText = '❌';
-      let msg = 'Failed to get location';
-      if (error.code === 1) msg = 'Location access denied. Please allow location permissions in browser settings.';
-      if (error.code === 2) msg = 'GPS signal unavailable. Move to open area and retry.';
-      if (error.code === 3) msg = 'GPS request timed out. Please retry.';
-
-      locStatus.innerText = msg;
-      locCoords.innerText = 'लोकेशन ऑन करें और "Try Again" दबाएं';
-      integrityPill.style.display = 'none';
-      retryBtn.innerText = 'Try Again (पुनः प्रयास करें)';
-      retryBtn.style.display = 'inline-block';
-      updateGeofenceUI();
-    }
-
-    // Acquire GPS location with Hardware Integrity Check + Live Watch
-    function acquireLocation() {
-      const locBox = document.getElementById('loc-box');
-      const locIcon = document.getElementById('loc-icon');
-      const locStatus = document.getElementById('loc-status');
-      const locCoords = document.getElementById('loc-coords');
-      const integrityPill = document.getElementById('integrity-pill');
-      const retryBtn = document.getElementById('retry-btn');
-
-      locBox.className = 'location-box';
-      locIcon.innerText = '🛰️';
-      locStatus.innerText = 'Fetching hardware satellite GPS...';
-      locCoords.innerText = 'Please ensure device GPS is turned on';
-      integrityPill.style.display = 'none';
-      retryBtn.style.display = 'none';
-
-      if (!navigator.geolocation) {
-        locBox.className = 'location-box error';
-        locIcon.innerText = '⚠️';
-        locStatus.innerText = 'Geolocation not supported by this browser';
-        locCoords.innerText = 'Please open in Google Chrome or Safari';
-        return;
-      }
-
-      stopLocationWatch();
-      const geoOpts = {
-        enableHighAccuracy: true,
-        timeout: 12000,
-        maximumAge: 0
-      };
-
-      navigator.geolocation.getCurrentPosition(applyPositionUpdate, handleLocationError, geoOpts);
-      gpsWatchId = navigator.geolocation.watchPosition(applyPositionUpdate, () => {}, geoOpts);
-    }
-
-    // Cryptographic SHA-256 Signature Generator for Time-Bound Anti-Replay Tokens
-    async function generatePunchSignature(action, lat, lng, acc, t) {
-      const secret = atob('U1dfQ1JZU1RBTExJWF9ERVZBU1lBXzIwMjY=');
-      const actionClean = action.replace(/[^a-zA-Z]/g, '').toUpperCase();
-      const payload = `${actionClean}:${lat}:${lng}:${acc}:${t}:${secret}`;
-
-      if (window.crypto && crypto.subtle) {
-        const msgUint8 = new TextEncoder().encode(payload);
-        const hashBuffer = await crypto.subtle.digest('SHA-256', msgUint8);
-        const hashArray = Array.from(new Uint8Array(hashBuffer));
-        return hashArray.map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 10);
-      }
-
-      return sha256HexSync(payload).slice(0, 10);
-    }
-
-    // Auto-acquire location on page load and pause/resume watch when tab visibility changes
-    window.addEventListener('DOMContentLoaded', acquireLocation);
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) {
-        stopLocationWatch();
-      } else {
-        acquireLocation();
-      }
-    });
-
-    // Format message and send via WhatsApp Group Picker
-    async function sendPunch(action) {
-      if (!userCoords) {
-        alert('Please wait for GPS location to be verified before punching!');
-        acquireLocation();
-        return;
-      }
-
-      const fixAgeMs = Date.now() - (userCoords.timestamp || 0);
-      if (fixAgeMs > GPS_MAX_AGE_MS) {
-        alert(`Your GPS fix is ${Math.round(fixAgeMs / 1000)}s old. Refreshing live GPS now — please tap ${action} again once locked.`);
-        acquireLocation();
-        return;
-      }
-
-      if ((!isInsideGeofence || !gpsIntegrity.verified) && !adminBypass) {
-        if (!gpsIntegrity.verified) {
-          alert(`GPS Integrity Check Warning:\n${gpsIntegrity.reasons.join('\n')}\nPlease ensure Mock Locations are disabled and satellite signal is clear.`);
-          return;
-        }
-        const distStr = userDistance >= 1000 ? `${(userDistance / 1000).toFixed(2)} km` : `${userDistance}m`;
-        alert(`You are outside the workplace boundary (${distStr} away from ${activeSite.shortName}).\nIf you forgot to punch out before leaving, please ask your Admin/Supervisor in person to close your shift.`);
-        return;
-      }
-
-      // Generate live cryptographic punch token
-      const t = Math.floor(Date.now() / 1000);
-      const acc = userCoords.accuracy || 0;
-      const sig = await generatePunchSignature(action, userCoords.lat, userCoords.lng, acc, t);
-
-      // Include site name with action (no leading emoji so parser.js processes it cleanly)
-      const actionPrefix = adminBypass ? '[ADMIN TEST BYPASS] ' : '';
-      const actionText = `${actionPrefix}${action} ${activeSite.punchName}`;
-      const mapLink = `https://maps.google.com/?q=${userCoords.lat},${userCoords.lng}&acc=${acc}&t=${t}&sig=${sig}`;
-      const message = `${actionText}\n${mapLink}`;
-      const encodedMsg = encodeURIComponent(message);
-
-      // Deep link to WhatsApp (Group Share Picker)
-      const waNativeUrl = `whatsapp://send?text=${encodedMsg}`;
-      const waWebUrl = `https://api.whatsapp.com/send?text=${encodedMsg}`;
-
-      // Attempt native app protocol first, cancel web fallback if app takes foreground
-      let fallbackTimer = null;
-      const cancelFallback = () => {
-        if (document.hidden && fallbackTimer) {
-          clearTimeout(fallbackTimer);
-          fallbackTimer = null;
-        }
-      };
-      const clearOnHide = () => {
-        if (fallbackTimer) {
-          clearTimeout(fallbackTimer);
-          fallbackTimer = null;
-        }
-        document.removeEventListener('visibilitychange', cancelFallback);
-        window.removeEventListener('pagehide', clearOnHide);
-      };
-      document.addEventListener('visibilitychange', cancelFallback);
-      window.addEventListener('pagehide', clearOnHide, { once: true });
-
-      const start = Date.now();
-      window.location.href = waNativeUrl;
-
-      fallbackTimer = setTimeout(() => {
-        document.removeEventListener('visibilitychange', cancelFallback);
-        window.removeEventListener('pagehide', clearOnHide);
-        if (!document.hidden && Date.now() - start < 2500) {
-          window.location.href = waWebUrl;
-        }
-      }, 1500);
-    }
-
-    // Register Service Worker for offline capability & instant loading
     if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
-      });
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
   </script>
 </body>
