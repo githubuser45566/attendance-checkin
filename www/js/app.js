@@ -1,7 +1,7 @@
 // Smart Attendance Native App Controller v1.1.3 (Stitch Waste Water-Drop Brand Icon)
 
 const APP_VERSION = '1.1.4';
-const APP_WEB_VERSION = '1.1.4.4';
+const APP_WEB_VERSION = '1.1.4.5';
 const NATIVE_VERSION_CODE = 15;
 const LOCAL_RETENTION_DAYS = 61;
 const DURABLE_KEYS = [
@@ -319,6 +319,7 @@ class AttendanceApp {
   handleHardwareBack(capApp) {
     const modalClosers = [
       ['modal-action-confirm', () => this.closeConfirmModal()],
+      ['modal-work-sites', () => this.closeWorkSitesModal()],
       ['modal-notifications', () => this.closeNotificationsModal()],
       ['modal-admin-close-shift', () => this.closeAdminShiftModal()],
       ['modal-warning', () => this.closeModal()],
@@ -982,6 +983,70 @@ class AttendanceApp {
     } else if (tab === 'muster') {
       this.loadAdminMuster();
     }
+  }
+
+  onOverviewCardTap(target) {
+    if (!this.isCurrentUserAdmin()) return;
+    if (target === 'employees') {
+      this.switchAdminTab('roster');
+      document.getElementById('admin-tab-roster')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else if (target === 'tasks') {
+      this.switchAdminTab('tasks');
+      this.setAdminTaskFilter('open');
+      document.getElementById('admin-tab-tasks')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else if (target === 'sites') {
+      this.openWorkSitesModal();
+    }
+  }
+
+  openWorkSitesModal() {
+    if (!this.isCurrentUserAdmin()) return;
+    const listEl = document.getElementById('work-sites-list');
+    const sites = Object.values(SITES || {});
+    const roster = Array.isArray(this.cachedRoster) ? this.cachedRoster : [];
+
+    if (listEl) {
+      if (!sites.length) {
+        listEl.innerHTML = '<p style="text-align: center; color: var(--text-muted); font-size: 13px; padding: 16px 0;">No active sites loaded.</p>';
+      } else {
+        listEl.innerHTML = sites.map(s => {
+          const staffCount = roster.filter(e => e.assignedSite === s.id).length;
+          const mapHref = (Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lng)))
+            ? `<a href="https://maps.google.com/?q=${encodeURIComponent(s.lat)},${encodeURIComponent(s.lng)}" target="_blank" rel="noopener" style="color: #2563EB; text-decoration: underline;">📍 Map</a>`
+            : '';
+          return `
+            <div class="timeline-item" style="border-left: 3px solid #2563EB;">
+              <div class="timeline-head">
+                <strong>${this.escHtml(s.name || s.shortName || s.id)}</strong>
+                <span class="chip">${Number(s.radiusMeters || 150)}m</span>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap;">
+                <div style="font-size:11px;color:var(--text-muted);">
+                  👥 ${staffCount} assigned${mapHref ? ` • ${mapHref}` : ''}
+                </div>
+                <button type="button" class="btn-admin-action" onclick="app.openSiteShiftRoster('${this.escHtml(s.id)}')" style="padding:4px 9px;font-size:11px;background:#EFF6FF;color:#1D4ED8;border:1px solid #BFDBFE;">🗓️ Site Roster</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    const modal = document.getElementById('modal-work-sites');
+    if (modal) modal.style.display = 'flex';
+  }
+
+  closeWorkSitesModal() {
+    const modal = document.getElementById('modal-work-sites');
+    if (modal) modal.style.display = 'none';
+  }
+
+  openSiteShiftRoster(siteId) {
+    this.closeWorkSitesModal();
+    this.switchAdminTab('shifts');
+    const sel = document.getElementById('admin-shift-site');
+    if (sel && siteId) sel.value = siteId;
+    this.loadAdminShiftBoard();
   }
 
   async loadAdminMuster() {
