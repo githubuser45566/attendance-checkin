@@ -1,7 +1,7 @@
 // Smart Attendance Native App Controller v1.1.3 (Stitch Waste Water-Drop Brand Icon)
 
 const APP_VERSION = '1.1.4';
-const APP_WEB_VERSION = '1.1.4.5';
+const APP_WEB_VERSION = '1.1.4.6';
 const NATIVE_VERSION_CODE = 15;
 const LOCAL_RETENTION_DAYS = 61;
 const DURABLE_KEYS = [
@@ -65,6 +65,7 @@ class AttendanceApp {
     this.totalBreakMinutes = 0;
     this.shiftTiming = null;
     this.todaySchedule = null;
+    this.pendingPreviousShift = null;
     this.selectedBreakType = 'lunch';
     this.pendingTaskPhotoBase64 = null;
     this.cachedDeviceMap = {};
@@ -1370,6 +1371,8 @@ class AttendanceApp {
     this.removeDurableKey('app_auth_session');
     this.sessionToken = null;
     this.currentEmployee = null;
+    this.pendingPreviousShift = null;
+    this.renderPendingPreviousShiftBanner();
     try { window.Capacitor?.Plugins?.AttendanceSiteCheck?.clearState(); } catch {}
     this.syncNativeBrand('default');
     alert(customMsg);
@@ -1392,9 +1395,13 @@ class AttendanceApp {
     try { window.Capacitor?.Plugins?.AttendanceSiteCheck?.clearState(); } catch {}
     this.removeDurableKey('app_auth_session');
     localStorage.removeItem('app_last_company');
+    this.pendingPreviousShift = null;
+    this.renderPendingPreviousShiftBanner();
     this.fcmToken = null;
     this.sessionToken = null;
     this.currentEmployee = null;
+    this.pendingPreviousShift = null;
+    this.renderPendingPreviousShiftBanner();
     this.syncNativeBrand('default');
     this.closeSettings();
     this.openOnboarding();
@@ -2720,11 +2727,38 @@ class AttendanceApp {
           shiftTiming: this.shiftTiming
         };
         this.writeDurableKey('app_active_shift', this.activeShift);
+        this.pendingPreviousShift = null;
+        this.renderPendingPreviousShiftBanner();
         this.startDutyTimer();
-      } else if (data.active === false && this.activeShift && pendingCount === 0) {
-        this.stopDutyTimer();
+      } else if (data.active === false && pendingCount === 0) {
+        this.pendingPreviousShift = data.pendingPreviousShift || null;
+        if (this.activeShift) this.stopDutyTimer();
+        this.renderPendingPreviousShiftBanner();
       }
     } catch {}
+  }
+
+  renderPendingPreviousShiftBanner() {
+    const el = document.getElementById('dash-pending-prev-banner');
+    if (!el) return;
+    const p = this.pendingPreviousShift;
+    if (!p || !p.startDate || this.activeShift) {
+      el.style.display = 'none';
+      el.innerHTML = '';
+      return;
+    }
+    let dateLabel = p.startDate;
+    const parts = String(p.startDate).split('-');
+    if (parts.length === 3) {
+      const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+      if (!isNaN(d.getTime())) {
+        dateLabel = d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+      }
+    }
+    const timeLabel = p.loginTime ? String(p.loginTime).slice(0, 5) : '';
+    const whenStr = timeLabel ? `${dateLabel} at ${timeLabel}` : dateLabel;
+    el.innerHTML = `<strong>⚠️ Previous Shift Still Open</strong><br>Your shift from <strong>${this.escHtml(whenStr)}</strong> exceeded 18 hours without a punch-out, so it is waiting for Admin closure. Please ask your Admin to close it with your actual logout time.`;
+    el.style.display = 'block';
   }
 
   restoreActiveShift() {
@@ -2734,17 +2768,22 @@ class AttendanceApp {
       const shift = JSON.parse(raw);
       const todayStr = this.getISTParts().dateStr;
       const ageHours = shift.loginTimestamp ? (Date.now() - shift.loginTimestamp) / 3600000 : 99;
-      // Retain today's active shift or recent overnight shift (<14h); prior-day unclosed shifts stay blank for Admin
-      if (shift && (shift.date === todayStr || (ageHours >= 0 && ageHours < 14))) {
+      // Retain today's active shift or recent overnight shift (<18h); prior-day unclosed shifts stay open for Admin closure
+      if (shift && (shift.date === todayStr || (ageHours >= 0 && ageHours < 18))) {
         this.activeShift = shift;
         this.activeBreak = shift.activeBreak || null;
         this.totalBreakMinutes = Number(shift.totalBreakMinutes || 0);
         this.shiftTiming = shift.shiftTiming || null;
+        this.pendingPreviousShift = null;
         this.startDutyTimer();
       } else {
         this.removeDurableKey('app_active_shift');
+        if (shift && shift.date && shift.date < todayStr) {
+          this.pendingPreviousShift = { startDate: shift.date, loginTime: shift.loginTimeStr || '' };
+        }
       }
     } catch {}
+    this.renderPendingPreviousShiftBanner();
     this.updateButtonStates();
   }
 
@@ -2758,6 +2797,8 @@ class AttendanceApp {
 
     if (inactView) inactView.style.display = 'none';
     if (actView) actView.style.display = 'block';
+    this.pendingPreviousShift = null;
+    this.renderPendingPreviousShiftBanner();
     if (dutyBadge) {
       if (this.activeBreak) {
         dutyBadge.className = 'duty-status-badge on-break';
