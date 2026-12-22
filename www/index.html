@@ -790,6 +790,14 @@
             </select>
           </div>
 
+          <div>
+            <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Due Timing Mode:</label>
+            <select id="task-due-mode" class="form-input" style="height: 42px;" onchange="app.onTaskScheduleChange()">
+              <option value="fixed">Fixed Clock Time</option>
+              <option value="after_login">After Login (Delay from Punch In)</option>
+            </select>
+          </div>
+
           <!-- One-Time Due Fields -->
           <div id="task-once-fields" style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
             <div>
@@ -799,6 +807,26 @@
             <div>
               <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Due Time:</label>
               <input type="time" id="task-once-time" class="form-input" value="18:00" style="padding: 10px;">
+            </div>
+          </div>
+
+          <!-- After-Login Delay Fields (works for One-Time, Daily & Weekly) -->
+          <div id="task-after-login-fields" style="display: none; flex-direction: column; gap: 8px; background: #EFF6FF; border: 1px solid #BFDBFE; border-radius: 10px; padding: 10px;">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+              <div>
+                <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Due After Login (min):</label>
+                <input type="number" id="task-after-login-min" class="form-input" value="60" min="1" max="1440" placeholder="60" style="padding: 10px;">
+              </div>
+              <div>
+                <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Follow-Up (+min after due):</label>
+                <input type="number" id="task-after-login-followup-min" class="form-input" value="" min="1" max="1440" placeholder="Optional" style="padding: 10px;">
+              </div>
+            </div>
+            <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+              <button type="button" class="btn-admin-action" style="padding: 4px 8px; font-size: 11px;" onclick="document.getElementById('task-after-login-min').value='30'">30m</button>
+              <button type="button" class="btn-admin-action" style="padding: 4px 8px; font-size: 11px;" onclick="document.getElementById('task-after-login-min').value='60'">1h</button>
+              <button type="button" class="btn-admin-action" style="padding: 4px 8px; font-size: 11px;" onclick="document.getElementById('task-after-login-min').value='120'">2h</button>
+              <button type="button" class="btn-admin-action" style="padding: 4px 8px; font-size: 11px;" onclick="document.getElementById('task-after-login-min').value='240'">4h</button>
             </div>
           </div>
 
@@ -816,7 +844,7 @@
                 <label class="weekday-check"><span>Sat</span><input type="checkbox" value="6" checked></label>
               </div>
             </div>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+            <div id="task-rec-time-row" style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
               <div>
                 <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Daily Due Time:</label>
                 <input type="time" id="task-rec-due-time" class="form-input" value="18:00" style="padding: 10px;">

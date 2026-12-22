@@ -1,7 +1,7 @@
 // Smart Attendance Native App Controller v1.1.3 (Stitch Waste Water-Drop Brand Icon)
 
 const APP_VERSION = '1.1.4';
-const APP_WEB_VERSION = '1.1.4.6';
+const APP_WEB_VERSION = '1.1.4.7';
 const NATIVE_VERSION_CODE = 15;
 const LOCAL_RETENTION_DAYS = 61;
 const DURABLE_KEYS = [
@@ -1612,8 +1612,19 @@ class AttendanceApp {
     return d.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
   }
 
+  formatOffsetLabel(mins) {
+    const m = Number(mins || 0);
+    if (!Number.isFinite(m) || m <= 0) return '';
+    const h = Math.floor(m / 60);
+    const r = m % 60;
+    if (h && r) return `${h}h ${r}m`;
+    if (h) return `${h}h`;
+    return `${r}m`;
+  }
+
   statusLabel(status) {
     const map = {
+      awaiting_login: '🔑 Waiting for Login',
       pending: '⏳ Pending',
       in_progress: '▶ In Progress',
       followup_needed: '🔔 Follow-Up',
@@ -1646,6 +1657,7 @@ class AttendanceApp {
           <div class="task-chips">
             <span class="chip prio-${this.escHtml(t.priority)}">${this.escHtml(t.priority.toUpperCase())}</span>
             <span class="chip sched">${t.scheduleType === 'once' ? 'Custom' : `🔁 ${this.escHtml(t.scheduleType)}`}</span>
+            ${t.dueMode === 'after_login' ? `<span class="chip sched">🔑 +${this.escHtml(this.formatOffsetLabel(t.dueAfterLoginMinutes))} after login</span>` : ''}
             ${t.requireNote ? '<span class="chip req">📝 Note Req</span>' : ''}
             ${t.requireImage ? '<span class="chip req">📷 Photo Req</span>' : ''}
             ${t.requireGpsOnSite ? '<span class="chip req">📍 GPS Req</span>' : ''}
@@ -1655,7 +1667,7 @@ class AttendanceApp {
           <div class="task-meta-line">
             <span>👤 <strong>${this.escHtml(t.assignedToName)}</strong></span>
             <span>📍 ${this.escHtml(t.siteId || 'SW_Office')}</span>
-            <span>⏱️ ${this.formatDateTimeShort(t.dueAt)}</span>
+            <span>⏱️ ${t.status === 'awaiting_login' ? `After login (+${this.escHtml(this.formatOffsetLabel(t.dueAfterLoginMinutes))})` : this.formatDateTimeShort(t.dueAt)}</span>
           </div>
           ${latest ? `
             <div class="task-latest-note">
@@ -1701,7 +1713,9 @@ class AttendanceApp {
           </div>
           <div class="task-chips">
             <span class="chip sched">🔁 ${this.escHtml(tpl.scheduleType.toUpperCase())}: ${this.escHtml(daysText)}</span>
-            <span class="chip">⏰ Due ${this.escHtml(tpl.dueTime || '18:00')}</span>
+            ${tpl.dueMode === 'after_login'
+              ? `<span class="chip">🔑 +${this.escHtml(this.formatOffsetLabel(tpl.dueAfterLoginMinutes))} after login${tpl.followupAfterLoginMinutes ? ` (FU +${this.escHtml(this.formatOffsetLabel(tpl.followupAfterLoginMinutes))})` : ''}</span>`
+              : `<span class="chip">⏰ Due ${this.escHtml(tpl.dueTime || '18:00')}</span>`}
             ${tpl.requireNote ? '<span class="chip req">📝 Note Req</span>' : ''}
             ${tpl.requireGpsOnSite ? '<span class="chip req">📍 GPS Req</span>' : ''}
           </div>
@@ -1731,6 +1745,12 @@ class AttendanceApp {
     document.getElementById('task-priority').value = 'normal';
     document.getElementById('task-schedule').value = prefillSchedule || 'once';
     document.getElementById('task-site').value = 'EMP_ASSIGNED';
+    const dueModeEl = document.getElementById('task-due-mode');
+    if (dueModeEl) dueModeEl.value = 'fixed';
+    const alMinEl = document.getElementById('task-after-login-min');
+    if (alMinEl) alMinEl.value = '60';
+    const alFuEl = document.getElementById('task-after-login-followup-min');
+    if (alFuEl) alFuEl.value = '';
 
     const todayStr = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
     document.getElementById('task-due-date').value = todayStr;
@@ -1753,14 +1773,21 @@ class AttendanceApp {
 
   onTaskScheduleChange() {
     const sched = document.getElementById('task-schedule').value;
+    const dueMode = document.getElementById('task-due-mode')?.value || 'fixed';
     const onceBox = document.getElementById('task-once-fields');
     const recBox = document.getElementById('task-recurring-fields');
+    const recTimeRow = document.getElementById('task-rec-time-row');
+    const afterLoginBox = document.getElementById('task-after-login-fields');
+    const isAfterLogin = dueMode === 'after_login';
+
+    if (afterLoginBox) afterLoginBox.style.display = isAfterLogin ? 'flex' : 'none';
     if (sched === 'once') {
-      onceBox.style.display = 'grid';
+      onceBox.style.display = isAfterLogin ? 'none' : 'grid';
       recBox.style.display = 'none';
     } else {
       onceBox.style.display = 'none';
       recBox.style.display = 'flex';
+      if (recTimeRow) recTimeRow.style.display = isAfterLogin ? 'none' : 'grid';
       const checks = document.querySelectorAll('#task-weekdays-grid input[type="checkbox"]');
       checks.forEach(cb => {
         const val = Number(cb.value);
@@ -1775,6 +1802,7 @@ class AttendanceApp {
     const description = (document.getElementById('task-desc').value || '').trim();
     const priority = document.getElementById('task-priority').value;
     const scheduleType = document.getElementById('task-schedule').value;
+    const dueMode = document.getElementById('task-due-mode')?.value || 'fixed';
     const siteId = document.getElementById('task-site').value;
     const requireNote = document.getElementById('task-req-note').checked;
     const requireGpsOnSite = document.getElementById('task-req-gps').checked;
@@ -1800,16 +1828,39 @@ class AttendanceApp {
       description,
       priority,
       scheduleType,
+      dueMode,
       siteId,
       requireNote,
       requireImage,
       requireGpsOnSite
     };
 
+    if (dueMode === 'after_login') {
+      const alMin = Math.round(Number(document.getElementById('task-after-login-min')?.value || 0));
+      if (!Number.isFinite(alMin) || alMin < 1 || alMin > 1440) {
+        errBox.innerText = '⚠️ Enter a delay after login between 1 and 1440 minutes.';
+        errBox.style.display = 'block';
+        return;
+      }
+      payload.dueAfterLoginMinutes = alMin;
+      const fuRaw = (document.getElementById('task-after-login-followup-min')?.value || '').trim();
+      if (fuRaw !== '') {
+        const fuMin = Math.round(Number(fuRaw));
+        if (!Number.isFinite(fuMin) || fuMin < 1 || fuMin > 1440) {
+          errBox.innerText = '⚠️ Follow-up delay must be between 1 and 1440 minutes.';
+          errBox.style.display = 'block';
+          return;
+        }
+        payload.followupAfterLoginMinutes = fuMin;
+      }
+    }
+
     if (scheduleType === 'once') {
-      const d = document.getElementById('task-due-date').value;
-      const t = document.getElementById('task-once-time').value || '18:00';
-      if (d) payload.dueAt = `${d}T${t}:00+05:30`;
+      if (dueMode === 'fixed') {
+        const d = document.getElementById('task-due-date').value;
+        const t = document.getElementById('task-once-time').value || '18:00';
+        if (d) payload.dueAt = `${d}T${t}:00+05:30`;
+      }
     } else {
       const days = Array.from(document.querySelectorAll('#task-weekdays-grid input:checked')).map(cb => Number(cb.value));
       if (!days.length) {
@@ -1818,8 +1869,10 @@ class AttendanceApp {
         return;
       }
       payload.daysOfWeek = days;
-      payload.dueTime = document.getElementById('task-rec-due-time').value || '18:00';
-      payload.followupTime = document.getElementById('task-rec-followup-time').value || '';
+      if (dueMode === 'fixed') {
+        payload.dueTime = document.getElementById('task-rec-due-time').value || '18:00';
+        payload.followupTime = document.getElementById('task-rec-followup-time').value || '';
+      }
     }
 
     btn.disabled = true;
@@ -1853,7 +1906,7 @@ class AttendanceApp {
 
     document.getElementById('detail-task-title').innerText = task.title;
     document.getElementById('detail-task-meta').innerText =
-      `👤 ${task.assignedToName} (+91 ${task.assignedToPhone}) • ${this.statusLabel(task.status)} • Due: ${this.formatDateTimeShort(task.dueAt)}`;
+      `👤 ${task.assignedToName} (+91 ${task.assignedToPhone}) • ${this.statusLabel(task.status)} • Due: ${task.status === 'awaiting_login' ? `After login (+${this.formatOffsetLabel(task.dueAfterLoginMinutes)})` : this.formatDateTimeShort(task.dueAt)}`;
     document.getElementById('detail-task-desc').innerText = task.description || 'No extra instructions.';
 
     const gpsBox = document.getElementById('detail-task-gps');
@@ -2140,6 +2193,7 @@ class AttendanceApp {
           <div class="task-chips">
             <span class="chip prio-${this.escHtml(t.priority)}">${this.escHtml(t.priority.toUpperCase())}</span>
             ${t.scheduleType !== 'once' ? `<span class="chip sched">🔁 ${this.escHtml(t.scheduleType)}</span>` : ''}
+            ${t.dueMode === 'after_login' ? `<span class="chip sched">🔑 +${this.escHtml(this.formatOffsetLabel(t.dueAfterLoginMinutes))} after login</span>` : ''}
             ${t.requireNote ? '<span class="chip req">📝 Note Req</span>' : ''}
             ${t.requireImage ? '<span class="chip req">📷 Photo Req</span>' : ''}
             ${t.requireGpsOnSite ? '<span class="chip req">📍 On-Site GPS</span>' : ''}
@@ -4245,6 +4299,9 @@ class AttendanceApp {
       }
       this.logDiag('info', 'PUNCH_IN', `${this.activeSite.shortName} (${serverSuccess ? 'online' : 'offline'})`, this.shiftTiming);
       this.startDutyTimer();
+      if (serverSuccess) {
+        setTimeout(() => this.loadMyTasks(), 600);
+      }
 
       if (serverSuccess && punchResponse?.resultType === 'DUPLICATE_LOGIN') {
         alert(`⚠️ Already Punched In on Server!\nSynced active shift for ${this.currentEmployee.name}.`);
