@@ -1,7 +1,7 @@
 // Smart Attendance Native App Controller v1.1.3 (Stitch Waste Water-Drop Brand Icon)
 
 const APP_VERSION = '1.1.4';
-const APP_WEB_VERSION = '1.1.4.8';
+const APP_WEB_VERSION = '1.1.4.9';
 const NATIVE_VERSION_CODE = 15;
 const LOCAL_RETENTION_DAYS = 61;
 const DURABLE_KEYS = [
@@ -618,10 +618,9 @@ class AttendanceApp {
     this._alertItems = items;
     listEl.innerHTML = items.map((n, idx) => {
       const ageText = n.createdAt ? this.formatRelativeAge(n.createdAt) : '';
-      const borderCol = n.read ? '#CBD5E1' : '#2563EB';
-      const bg = n.read ? '#FFFFFF' : '#EFF6FF';
+      const cls = n.read ? 'notif-read' : 'notif-unread';
       return `
-        <div class="timeline-item" onclick="app.onNotificationItemTap(${idx})" style="cursor: pointer; border-left: 3px solid ${borderCol}; background: ${bg};">
+        <div class="timeline-item ${cls}" onclick="app.onNotificationItemTap(${idx})" style="cursor: pointer;">
           <div class="timeline-head">
             <strong>${this.escHtml(n.title || 'Notification')}</strong>
             <span style="font-size: 11px; color: var(--text-muted);">${this.escHtml(ageText)}</span>
@@ -3246,7 +3245,7 @@ class AttendanceApp {
       const badgeCls = this.formatShiftBadgeClass(entry);
       const pillText = this.formatShiftPillLabel(entry);
       return `
-        <div class="shift-staff-row" style="padding: 9px 10px; background: ${isToday ? '#F0F9FF' : '#FFFFFF'}; border: 1px solid ${isToday ? '#BAE6FD' : 'var(--border)'}; border-radius: 10px; margin-bottom: 6px;">
+        <div class="shift-staff-row${isToday ? ' is-today' : ''}" style="padding: 9px 10px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 6px;">
           <div>
             <strong>📅 ${this.escHtml(dLabel)}${isToday ? ' (Today)' : ''}</strong>
             <div style="font-size: 11px; color: var(--text-muted);">${this.escHtml(entry.siteId || '')}${entry.isOff ? '' : ` • Grace ${Number(entry.graceMinutes ?? 15)}m`}</div>

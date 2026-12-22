@@ -1780,6 +1780,216 @@ html[data-appearance="amoled"] .btn-admin-action.danger {
   color: #FCA5A5 !important;
 }
 
+/* Complete coverage: Roster, Shifts, Tabs, Onboarding, Pills, Timelines & Badges */
+html[data-appearance="dark"] .admin-emp-card,
+html[data-appearance="amoled"] .admin-emp-card,
+html[data-appearance="dark"] .shift-day-card,
+html[data-appearance="amoled"] .shift-day-card,
+html[data-appearance="dark"] .onboarding-card,
+html[data-appearance="amoled"] .onboarding-card,
+html[data-appearance="dark"] .task-card.overdue,
+html[data-appearance="amoled"] .task-card.overdue,
+html[data-appearance="dark"] .seg-tab.active,
+html[data-appearance="amoled"] .seg-tab.active,
+html[data-appearance="dark"] .app-icon-circle,
+html[data-appearance="amoled"] .app-icon-circle {
+  background: var(--card-bg) !important;
+  border-color: var(--border) !important;
+  color: var(--text) !important;
+  box-shadow: none;
+}
+
+html[data-appearance="dark"] .admin-emp-card *,
+html[data-appearance="amoled"] .admin-emp-card *,
+html[data-appearance="dark"] .shift-day-card *,
+html[data-appearance="amoled"] .shift-day-card * {
+  border-color: var(--border);
+}
+
+html[data-appearance="dark"] .admin-meta-grid,
+html[data-appearance="amoled"] .admin-meta-grid,
+html[data-appearance="dark"] .modal-meta-box,
+html[data-appearance="amoled"] .modal-meta-box,
+html[data-appearance="dark"] .duty-placeholder,
+html[data-appearance="amoled"] .duty-placeholder,
+html[data-appearance="dark"] .geo-icon,
+html[data-appearance="amoled"] .geo-icon,
+html[data-appearance="dark"] .company-card.active,
+html[data-appearance="amoled"] .company-card.active,
+html[data-appearance="dark"] .form-select,
+html[data-appearance="amoled"] .form-select,
+html[data-appearance="dark"] .break-type-card,
+html[data-appearance="amoled"] .break-type-card,
+html[data-appearance="dark"] .date-chip,
+html[data-appearance="amoled"] .date-chip,
+html[data-appearance="dark"] .selected-dates-tray,
+html[data-appearance="amoled"] .selected-dates-tray,
+html[data-appearance="dark"] .photo-capture-box,
+html[data-appearance="amoled"] .photo-capture-box,
+html[data-appearance="dark"] .btn-cancel,
+html[data-appearance="amoled"] .btn-cancel,
+html[data-appearance="dark"] .seg-tabs,
+html[data-appearance="amoled"] .seg-tabs {
+  background: var(--surface-soft) !important;
+  border-color: var(--border) !important;
+  color: var(--text) !important;
+}
+
+html[data-appearance="dark"] .seg-tab,
+html[data-appearance="amoled"] .seg-tab {
+  color: var(--text-muted) !important;
+}
+
+html[data-appearance="dark"] .seg-tab.active,
+html[data-appearance="amoled"] .seg-tab.active {
+  color: var(--text) !important;
+}
+
+html[data-appearance="dark"] .shift-staff-row,
+html[data-appearance="amoled"] .shift-staff-row {
+  background: var(--surface-soft) !important;
+  border-color: var(--border) !important;
+  color: var(--text) !important;
+}
+
+html[data-appearance="dark"] .shift-staff-row.is-today,
+html[data-appearance="amoled"] .shift-staff-row.is-today {
+  background: rgba(14, 165, 233, 0.16) !important;
+  border-color: rgba(14, 165, 233, 0.45) !important;
+}
+
+html[data-appearance="dark"] .shift-day-head,
+html[data-appearance="amoled"] .shift-day-head {
+  color: var(--text) !important;
+  border-bottom-color: var(--border) !important;
+}
+
+html[data-appearance="dark"] .shift-pill,
+html[data-appearance="amoled"] .shift-pill,
+html[data-appearance="dark"] .selected-date-pill,
+html[data-appearance="amoled"] .selected-date-pill,
+html[data-appearance="dark"] .device-pill,
+html[data-appearance="amoled"] .device-pill {
+  background: rgba(59, 130, 246, 0.2) !important;
+  border-color: rgba(59, 130, 246, 0.42) !important;
+  color: #93C5FD !important;
+}
+
+html[data-appearance="dark"] .shift-pill.night,
+html[data-appearance="amoled"] .shift-pill.night {
+  background: rgba(139, 92, 246, 0.22) !important;
+  color: #DDD6FE !important;
+}
+
+html[data-appearance="dark"] .shift-pill.off,
+html[data-appearance="amoled"] .shift-pill.off {
+  background: #1F2937 !important;
+  color: #CBD5E1 !important;
+}
+
+html[data-appearance="dark"] .shift-pill.approved-off,
+html[data-appearance="amoled"] .shift-pill.approved-off,
+html[data-appearance="dark"] .timing-chip-ok,
+html[data-appearance="amoled"] .timing-chip-ok,
+html[data-appearance="dark"] .current-tier-pill.tier-full,
+html[data-appearance="amoled"] .current-tier-pill.tier-full {
+  background: rgba(16, 185, 129, 0.2) !important;
+  color: #6EE7B7 !important;
+}
+
+html[data-appearance="dark"] .shift-pill.unassigned,
+html[data-appearance="amoled"] .shift-pill.unassigned,
+html[data-appearance="dark"] .device-bind-notice,
+html[data-appearance="amoled"] .device-bind-notice,
+html[data-appearance="dark"] .break-type-card.active,
+html[data-appearance="amoled"] .break-type-card.active,
+html[data-appearance="dark"] .tier-tag,
+html[data-appearance="amoled"] .tier-tag,
+html[data-appearance="dark"] .modal-icon-badge,
+html[data-appearance="amoled"] .modal-icon-badge,
+html[data-appearance="dark"] .current-tier-pill.tier-halfday,
+html[data-appearance="amoled"] .current-tier-pill.tier-halfday {
+  background: rgba(245, 158, 11, 0.2) !important;
+  border-color: rgba(245, 158, 11, 0.45) !important;
+  color: #FCD34D !important;
+}
+
+html[data-appearance="dark"] .timing-chip-early,
+html[data-appearance="amoled"] .timing-chip-early,
+html[data-appearance="dark"] .current-tier-pill.tier-early,
+html[data-appearance="amoled"] .current-tier-pill.tier-early {
+  background: rgba(249, 115, 22, 0.22) !important;
+  color: #FDBA74 !important;
+}
+
+html[data-appearance="dark"] .timing-chip-late,
+html[data-appearance="amoled"] .timing-chip-late,
+html[data-appearance="dark"] .followup-banner,
+html[data-appearance="amoled"] .followup-banner,
+html[data-appearance="dark"] .modal-icon-badge.danger,
+html[data-appearance="amoled"] .modal-icon-badge.danger,
+html[data-appearance="dark"] .current-tier-pill.tier-nopay,
+html[data-appearance="amoled"] .current-tier-pill.tier-nopay {
+  background: rgba(239, 68, 68, 0.2) !important;
+  border-color: rgba(239, 68, 68, 0.45) !important;
+  color: #FCA5A5 !important;
+}
+
+html[data-appearance="dark"] .notif-unread,
+html[data-appearance="amoled"] .notif-unread {
+  background: rgba(59, 130, 246, 0.16) !important;
+  border-left-color: #3B82F6 !important;
+}
+
+html[data-appearance="dark"] .notif-read,
+html[data-appearance="amoled"] .notif-read {
+  background: var(--surface-soft) !important;
+  border-left-color: var(--border) !important;
+}
+
+html[data-appearance="dark"] .btn-refresh-loc:active,
+html[data-appearance="amoled"] .btn-refresh-loc:active,
+html[data-appearance="dark"] .btn-admin-action:hover,
+html[data-appearance="amoled"] .btn-admin-action:hover {
+  background: #334155 !important;
+}
+
+html[data-appearance="dark"] [style*="background: #F8FAFC"],
+html[data-appearance="amoled"] [style*="background: #F8FAFC"],
+html[data-appearance="dark"] [style*="background: #F9FAFB"],
+html[data-appearance="amoled"] [style*="background: #F9FAFB"],
+html[data-appearance="dark"] [style*="background: #F0F9FF"],
+html[data-appearance="amoled"] [style*="background: #F0F9FF"] {
+  background: var(--surface-soft) !important;
+  border-color: var(--border) !important;
+  color: var(--text) !important;
+}
+
+html[data-appearance="dark"] .admin-emp-card strong,
+html[data-appearance="amoled"] .admin-emp-card strong,
+html[data-appearance="dark"] .admin-emp-name,
+html[data-appearance="amoled"] .admin-emp-name,
+html[data-appearance="dark"] .shift-staff-row strong,
+html[data-appearance="amoled"] .shift-staff-row strong,
+html[data-appearance="dark"] .onboarding-card h2,
+html[data-appearance="amoled"] .onboarding-card h2 {
+  color: var(--text) !important;
+}
+
+/* Base light helper classes for notification & today shift rows */
+.shift-staff-row.is-today {
+  background: #F0F9FF;
+  border-color: #BAE6FD;
+}
+.notif-unread {
+  background: #EFF6FF;
+  border-left: 3px solid #2563EB;
+}
+.notif-read {
+  background: #FFFFFF;
+  border-left: 3px solid #CBD5E1;
+}
+
 
 
 
