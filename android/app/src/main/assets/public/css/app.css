@@ -1414,5 +1414,372 @@ input, textarea, select {
   border-left-color: #2563EB;
 }
 
+/* --- APPEARANCE SELECTOR --- */
+.appearance-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.appearance-btn {
+  background: var(--bg);
+  color: var(--text);
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  padding: 7px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: center;
+  transition: all 0.15s ease;
+}
+
+.appearance-btn.active {
+  background: var(--primary);
+  color: #FFFFFF;
+  border-color: var(--primary);
+}
+
+/* --- DARK & AMOLED BLACK THEMES (keeps SW/SIC org branding) --- */
+html[data-appearance="dark"],
+html[data-appearance="amoled"] {
+  color-scheme: dark;
+  --bg: #0F172A;
+  --card-bg: #1E293B;
+  --surface-soft: #172033;
+  --surface-inset: #0B1220;
+  --text: #F1F5F9;
+  --text-muted: #94A3B8;
+  --border: #334155;
+  --danger: #F87171;
+  --warning: #FBBF24;
+  --info: #60A5FA;
+}
+
+html[data-appearance="amoled"] {
+  --bg: #000000;
+  --card-bg: #0A0A0A;
+  --surface-soft: #111111;
+  --surface-inset: #000000;
+  --text: #F8FAFC;
+  --text-muted: #9CA3AF;
+  --border: #1F2937;
+}
+
+html[data-appearance="dark"] body.theme-sic,
+html[data-appearance="amoled"] body.theme-sic {
+  --primary: #0D9488;
+  --primary-dark: #0A2540;
+  --accent: #2DD4BF;
+}
+
+html[data-appearance="dark"] body,
+html[data-appearance="amoled"] body {
+  background-color: var(--bg);
+  color: var(--text);
+}
+
+html[data-appearance="dark"] .card,
+html[data-appearance="amoled"] .card,
+html[data-appearance="dark"] .duty-card,
+html[data-appearance="amoled"] .duty-card,
+html[data-appearance="dark"] .geo-card,
+html[data-appearance="amoled"] .geo-card,
+html[data-appearance="dark"] .time-card,
+html[data-appearance="amoled"] .time-card,
+html[data-appearance="dark"] .admin-card,
+html[data-appearance="amoled"] .admin-card,
+html[data-appearance="dark"] .task-card,
+html[data-appearance="amoled"] .task-card,
+html[data-appearance="dark"] .modal-sheet,
+html[data-appearance="amoled"] .modal-sheet,
+html[data-appearance="dark"] .onboard-card,
+html[data-appearance="amoled"] .onboard-card,
+html[data-appearance="dark"] .org-card,
+html[data-appearance="amoled"] .org-card,
+html[data-appearance="dark"] .overview-stat,
+html[data-appearance="amoled"] .overview-stat,
+html[data-appearance="dark"] .emp-shift-item,
+html[data-appearance="amoled"] .emp-shift-item,
+html[data-appearance="dark"] .hist-card,
+html[data-appearance="amoled"] .hist-card,
+html[data-appearance="dark"] .muster-card,
+html[data-appearance="amoled"] .muster-card,
+html[data-appearance="dark"] .site-card,
+html[data-appearance="amoled"] .site-card,
+html[data-appearance="dark"] .notif-item,
+html[data-appearance="amoled"] .notif-item {
+  background: var(--card-bg) !important;
+  border-color: var(--border) !important;
+  color: var(--text) !important;
+  box-shadow: none;
+}
+
+html[data-appearance="dark"] .settings-item,
+html[data-appearance="amoled"] .settings-item,
+html[data-appearance="dark"] .nav-tabs,
+html[data-appearance="amoled"] .nav-tabs,
+html[data-appearance="dark"] .tab-bar,
+html[data-appearance="amoled"] .tab-bar,
+html[data-appearance="dark"] .sub-tab-bar,
+html[data-appearance="amoled"] .sub-tab-bar,
+html[data-appearance="dark"] .weekday-check,
+html[data-appearance="amoled"] .weekday-check,
+html[data-appearance="dark"] .task-latest-note,
+html[data-appearance="amoled"] .task-latest-note,
+html[data-appearance="dark"] .log-entry-row,
+html[data-appearance="amoled"] .log-entry-row,
+html[data-appearance="dark"] .log-entry-row.level-info,
+html[data-appearance="amoled"] .log-entry-row.level-info,
+html[data-appearance="dark"] .timeline-item,
+html[data-appearance="amoled"] .timeline-item,
+html[data-appearance="dark"] .filter-pill,
+html[data-appearance="amoled"] .filter-pill,
+html[data-appearance="dark"] .btn-admin-action,
+html[data-appearance="amoled"] .btn-admin-action,
+html[data-appearance="dark"] .btn-secondary,
+html[data-appearance="amoled"] .btn-secondary,
+html[data-appearance="dark"] .btn-refresh-loc,
+html[data-appearance="amoled"] .btn-refresh-loc,
+html[data-appearance="dark"] .icon-btn,
+html[data-appearance="amoled"] .icon-btn,
+html[data-appearance="dark"] .duty-shift-info,
+html[data-appearance="amoled"] .duty-shift-info,
+html[data-appearance="dark"] .duty-status-badge,
+html[data-appearance="amoled"] .duty-status-badge,
+html[data-appearance="dark"] .timer-box,
+html[data-appearance="amoled"] .timer-box,
+html[data-appearance="dark"] .current-tier-pill,
+html[data-appearance="amoled"] .current-tier-pill {
+  background: var(--surface-soft) !important;
+  border-color: var(--border) !important;
+  color: var(--text) !important;
+}
+
+html[data-appearance="dark"] .filter-pill.active,
+html[data-appearance="amoled"] .filter-pill.active,
+html[data-appearance="dark"] .nav-tab.active,
+html[data-appearance="amoled"] .nav-tab.active {
+  background: var(--primary) !important;
+  color: #FFFFFF !important;
+  border-color: var(--primary) !important;
+}
+
+html[data-appearance="dark"] .form-input,
+html[data-appearance="amoled"] .form-input,
+html[data-appearance="dark"] input,
+html[data-appearance="amoled"] input,
+html[data-appearance="dark"] select,
+html[data-appearance="amoled"] select,
+html[data-appearance="dark"] textarea,
+html[data-appearance="amoled"] textarea {
+  background: var(--surface-inset) !important;
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+}
+
+html[data-appearance="dark"] .modal-overlay,
+html[data-appearance="amoled"] .modal-overlay {
+  background: rgba(0, 0, 0, 0.78);
+}
+
+html[data-appearance="dark"] .duty-progress-bar,
+html[data-appearance="amoled"] .duty-progress-bar {
+  background: #1F2937;
+}
+
+/* Soft tinted status badges & chips in dark / AMOLED */
+html[data-appearance="dark"] .chip,
+html[data-appearance="amoled"] .chip { background: #1E293B; color: #E2E8F0; }
+html[data-appearance="dark"] .chip.status-pending,
+html[data-appearance="amoled"] .chip.status-pending { background: rgba(245, 158, 11, 0.2); color: #FCD34D; }
+html[data-appearance="dark"] .chip.status-awaiting_login,
+html[data-appearance="amoled"] .chip.status-awaiting_login { background: rgba(99, 102, 241, 0.22); color: #C7D2FE; }
+html[data-appearance="dark"] .chip.status-in_progress,
+html[data-appearance="amoled"] .chip.status-in_progress { background: rgba(59, 130, 246, 0.22); color: #93C5FD; }
+html[data-appearance="dark"] .chip.status-followup_needed,
+html[data-appearance="amoled"] .chip.status-followup_needed { background: rgba(239, 68, 68, 0.22); color: #FCA5A5; }
+html[data-appearance="dark"] .chip.status-completed,
+html[data-appearance="amoled"] .chip.status-completed { background: rgba(16, 185, 129, 0.22); color: #6EE7B7; }
+html[data-appearance="dark"] .chip.status-verified,
+html[data-appearance="amoled"] .chip.status-verified { background: rgba(99, 102, 241, 0.22); color: #A5B4FC; }
+html[data-appearance="dark"] .chip.status-cancelled,
+html[data-appearance="amoled"] .chip.status-cancelled { background: #1F2937; color: #9CA3AF; }
+html[data-appearance="dark"] .chip.prio-high,
+html[data-appearance="amoled"] .chip.prio-high { background: rgba(239, 68, 68, 0.2); color: #FCA5A5; }
+html[data-appearance="dark"] .chip.prio-normal,
+html[data-appearance="amoled"] .chip.prio-normal { background: rgba(14, 165, 233, 0.2); color: #7DD3FC; }
+html[data-appearance="dark"] .chip.prio-low,
+html[data-appearance="amoled"] .chip.prio-low { background: #1F2937; color: #9CA3AF; }
+html[data-appearance="dark"] .chip.req,
+html[data-appearance="amoled"] .chip.req { background: rgba(139, 92, 246, 0.2); color: #DDD6FE; border-color: rgba(139, 92, 246, 0.4); }
+html[data-appearance="dark"] .chip.sched,
+html[data-appearance="amoled"] .chip.sched { background: rgba(16, 185, 129, 0.18); color: #6EE7B7; }
+
+html[data-appearance="dark"] .break-status-banner,
+html[data-appearance="amoled"] .break-status-banner,
+html[data-appearance="dark"] .log-entry-row.level-warn,
+html[data-appearance="amoled"] .log-entry-row.level-warn,
+html[data-appearance="dark"] #dash-pending-prev-banner,
+html[data-appearance="amoled"] #dash-pending-prev-banner {
+  background: rgba(245, 158, 11, 0.16) !important;
+  border-color: rgba(245, 158, 11, 0.48) !important;
+  color: #FCD34D !important;
+}
+
+html[data-appearance="dark"] .error-box,
+html[data-appearance="amoled"] .error-box,
+html[data-appearance="dark"] .log-entry-row.level-error,
+html[data-appearance="amoled"] .log-entry-row.level-error {
+  background: rgba(239, 68, 68, 0.16) !important;
+  border-color: rgba(239, 68, 68, 0.45) !important;
+  color: #FCA5A5 !important;
+}
+
+html[data-appearance="dark"] .geofence-badge.badge-success,
+html[data-appearance="amoled"] .geofence-badge.badge-success,
+html[data-appearance="dark"] .duty-status-badge.active,
+html[data-appearance="amoled"] .duty-status-badge.active,
+html[data-appearance="dark"] #detail-task-gps,
+html[data-appearance="amoled"] #detail-task-gps {
+  background: rgba(16, 185, 129, 0.18) !important;
+  border-color: rgba(16, 185, 129, 0.42) !important;
+  color: #6EE7B7 !important;
+}
+
+html[data-appearance="dark"] .geofence-badge.badge-danger,
+html[data-appearance="amoled"] .geofence-badge.badge-danger {
+  background: rgba(239, 68, 68, 0.2) !important;
+  border-color: rgba(239, 68, 68, 0.45) !important;
+  color: #FCA5A5 !important;
+}
+
+html[data-appearance="dark"] .geofence-badge.badge-warning,
+html[data-appearance="amoled"] .geofence-badge.badge-warning,
+html[data-appearance="dark"] .duty-status-badge.on-break,
+html[data-appearance="amoled"] .duty-status-badge.on-break {
+  background: rgba(245, 158, 11, 0.2) !important;
+  border-color: rgba(245, 158, 11, 0.45) !important;
+  color: #FCD34D !important;
+}
+
+/* Override specific light inline cards/banners in index.html & app.js */
+html[data-appearance="dark"] #admin-punch-banner,
+html[data-appearance="amoled"] #admin-punch-banner,
+html[data-appearance="dark"] #task-after-login-fields,
+html[data-appearance="amoled"] #task-after-login-fields,
+html[data-appearance="dark"] #admin-close-preview,
+html[data-appearance="amoled"] #admin-close-preview,
+html[data-appearance="dark"] #settings-admin-option button,
+html[data-appearance="amoled"] #settings-admin-option button {
+  background: rgba(59, 130, 246, 0.16) !important;
+  border-color: rgba(59, 130, 246, 0.42) !important;
+  color: #93C5FD !important;
+}
+
+html[data-appearance="dark"] #client-logs-device-meta,
+html[data-appearance="amoled"] #client-logs-device-meta,
+html[data-appearance="dark"] #admin-close-meta,
+html[data-appearance="amoled"] #admin-close-meta,
+html[data-appearance="dark"] #emp-upd-gps-box,
+html[data-appearance="amoled"] #emp-upd-gps-box,
+html[data-appearance="dark"] #modal-assign-task div[style*="background: #F9FAFB"],
+html[data-appearance="amoled"] #modal-assign-task div[style*="background: #F9FAFB"],
+html[data-appearance="dark"] #modal-admin-close-shift label[style*="background: #F8FAFC"],
+html[data-appearance="amoled"] #modal-admin-close-shift label[style*="background: #F8FAFC"] {
+  background: var(--surface-soft) !important;
+  border-color: var(--border) !important;
+  color: var(--text) !important;
+}
+
+html[data-appearance="dark"] [style*="background: #FEF2F2"],
+html[data-appearance="amoled"] [style*="background: #FEF2F2"],
+html[data-appearance="dark"] [style*="background:#FEF2F2"],
+html[data-appearance="amoled"] [style*="background:#FEF2F2"] {
+  background: rgba(239, 68, 68, 0.16) !important;
+  border-color: rgba(239, 68, 68, 0.42) !important;
+  color: #FCA5A5 !important;
+}
+
+html[data-appearance="dark"] [style*="background: #FEF3C7"],
+html[data-appearance="amoled"] [style*="background: #FEF3C7"],
+html[data-appearance="dark"] [style*="background:#FEF3C7"],
+html[data-appearance="amoled"] [style*="background:#FEF3C7"] {
+  background: rgba(245, 158, 11, 0.18) !important;
+  border-color: rgba(245, 158, 11, 0.42) !important;
+  color: #FCD34D !important;
+}
+
+html[data-appearance="dark"] [style*="background: #D1FAE5"],
+html[data-appearance="amoled"] [style*="background: #D1FAE5"],
+html[data-appearance="dark"] [style*="background:#D1FAE5"],
+html[data-appearance="amoled"] [style*="background:#D1FAE5"],
+html[data-appearance="dark"] [style*="background: #ECFDF5"],
+html[data-appearance="amoled"] [style*="background: #ECFDF5"],
+html[data-appearance="dark"] [style*="background:#ECFDF5"],
+html[data-appearance="amoled"] [style*="background:#ECFDF5"] {
+  background: rgba(16, 185, 129, 0.18) !important;
+  border-color: rgba(16, 185, 129, 0.42) !important;
+  color: #6EE7B7 !important;
+}
+
+html[data-appearance="dark"] [style*="background: #EFF6FF"],
+html[data-appearance="amoled"] [style*="background: #EFF6FF"],
+html[data-appearance="dark"] [style*="background:#EFF6FF"],
+html[data-appearance="amoled"] [style*="background:#EFF6FF"] {
+  background: rgba(59, 130, 246, 0.16) !important;
+  border-color: rgba(59, 130, 246, 0.42) !important;
+  color: #93C5FD !important;
+}
+
+html[data-appearance="dark"] [style*="background: #FFFFFF"],
+html[data-appearance="amoled"] [style*="background: #FFFFFF"] {
+  background: var(--card-bg) !important;
+  color: var(--text) !important;
+}
+
+html[data-appearance="dark"] [style*="color: #92400E"],
+html[data-appearance="amoled"] [style*="color: #92400E"] {
+  color: #FCD34D !important;
+}
+
+html[data-appearance="dark"] [style*="color: #2563EB"],
+html[data-appearance="amoled"] [style*="color: #2563EB"] {
+  color: #60A5FA !important;
+}
+
+html[data-appearance="dark"] .modal-sheet h3,
+html[data-appearance="amoled"] .modal-sheet h3,
+html[data-appearance="dark"] .task-title,
+html[data-appearance="amoled"] .task-title,
+html[data-appearance="dark"] .geo-title,
+html[data-appearance="amoled"] .geo-title,
+html[data-appearance="dark"] .clock-display,
+html[data-appearance="amoled"] .clock-display,
+html[data-appearance="dark"] .timer-display,
+html[data-appearance="amoled"] .timer-display,
+html[data-appearance="dark"] .dash-header strong,
+html[data-appearance="amoled"] .dash-header strong {
+  color: var(--text) !important;
+}
+
+html[data-appearance="dark"] .modal-sheet button[onclick*="close"],
+html[data-appearance="amoled"] .modal-sheet button[onclick*="close"] {
+  color: var(--text-muted);
+}
+
+html[data-appearance="dark"] .org-header,
+html[data-appearance="amoled"] .org-header {
+  border-bottom-color: var(--border);
+}
+
+html[data-appearance="dark"] .btn-admin-action.danger,
+html[data-appearance="amoled"] .btn-admin-action.danger {
+  background: rgba(239, 68, 68, 0.16) !important;
+  border-color: rgba(239, 68, 68, 0.42) !important;
+  color: #FCA5A5 !important;
+}
+
+
 
 

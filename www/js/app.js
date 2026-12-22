@@ -1,7 +1,7 @@
 // Smart Attendance Native App Controller v1.1.3 (Stitch Waste Water-Drop Brand Icon)
 
 const APP_VERSION = '1.1.4';
-const APP_WEB_VERSION = '1.1.4.7';
+const APP_WEB_VERSION = '1.1.4.8';
 const NATIVE_VERSION_CODE = 15;
 const LOCAL_RETENTION_DAYS = 61;
 const DURABLE_KEYS = [
@@ -10,7 +10,8 @@ const DURABLE_KEYS = [
   'app_pending_events',
   'app_pending_punches',
   'app_pending_task_updates',
-  'app_local_shift_history'
+  'app_local_shift_history',
+  'app_appearance'
 ];
 const PRIMARY_API = 'https://attendance.stitchwaste.in';
 const LOCAL_API = 'http://192.168.1.45:5055';
@@ -192,6 +193,7 @@ class AttendanceApp {
       this.openOnboarding();
     }
 
+    this.initAppearance();
     this.restoreActiveShift();
     if (this.currentEmployee && this.sessionToken) {
       this.restoreCachedTasks();
@@ -4412,7 +4414,50 @@ class AttendanceApp {
   }
 
   openSettings() {
+    this.updateAppearanceButtons();
     document.getElementById('modal-settings').style.display = 'flex';
+  }
+
+  initAppearance() {
+    const pref = localStorage.getItem('app_appearance') || 'auto';
+    this.applyAppearance(pref);
+    if (!this._appearanceMediaBound && window.matchMedia) {
+      this._appearanceMediaBound = true;
+      const mq = window.matchMedia('(prefers-color-scheme: dark)');
+      const onChange = () => {
+        if ((localStorage.getItem('app_appearance') || 'auto') === 'auto') {
+          this.applyAppearance('auto');
+        }
+      };
+      if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onChange);
+      else if (typeof mq.addListener === 'function') mq.addListener(onChange);
+    }
+  }
+
+  setAppearance(mode) {
+    const safe = ['auto', 'light', 'dark', 'amoled'].includes(mode) ? mode : 'auto';
+    this.writeDurableKey('app_appearance', safe);
+    this.applyAppearance(safe);
+  }
+
+  applyAppearance(pref) {
+    const safePref = ['auto', 'light', 'dark', 'amoled'].includes(pref) ? pref : 'auto';
+    let resolved = safePref;
+    if (safePref === 'auto') {
+      resolved = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+    }
+    document.documentElement.setAttribute('data-appearance', resolved);
+    document.documentElement.setAttribute('data-appearance-pref', safePref);
+    const meta = document.getElementById('meta-theme-color');
+    if (meta) meta.setAttribute('content', resolved === 'amoled' ? '#000000' : (resolved === 'dark' ? '#0F172A' : '#F3F4F6'));
+    this.updateAppearanceButtons();
+  }
+
+  updateAppearanceButtons() {
+    const pref = localStorage.getItem('app_appearance') || 'auto';
+    document.querySelectorAll('#appearance-selector .appearance-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.getAttribute('data-mode') === pref);
+    });
   }
   closeSettings() {
     document.getElementById('modal-settings').style.display = 'none';
