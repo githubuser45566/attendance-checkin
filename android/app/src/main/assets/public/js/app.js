@@ -1,7 +1,7 @@
 // Smart Attendance Native App Controller v1.1.3 (Stitch Waste Water-Drop Brand Icon)
 
 const APP_VERSION = '1.1.4';
-const APP_WEB_VERSION = '1.1.4.15';
+const APP_WEB_VERSION = '1.1.4.16';
 const NATIVE_VERSION_CODE = 15;
 const LOCAL_RETENTION_DAYS = 61;
 const DURABLE_KEYS = [
@@ -1153,9 +1153,9 @@ class AttendanceApp {
           ${r.disc_pct ? `<span>• Disc: ${r.disc_pct}%</span>` : ''}
         </div>
         <div class="admin-card-actions" style="margin-top: 2px;">
-          <button type="button" class="btn-admin-action" onclick="app.compareItemRates(${JSON.stringify(r.canonical_name || '')})">⚖️ Compare Vendors</button>
-          <button type="button" class="btn-admin-action" onclick="app.openAddTallyQuoteModal(${JSON.stringify(r.canonical_name || '')})">+ Quote</button>
-          ${r.source_ref ? `<button type="button" class="btn-admin-action" onclick="app.openTallySourcePdf(${JSON.stringify(r.source_ref)}, this)">📄 Bill PDF</button>` : ''}
+          <button type="button" class="btn-admin-action" data-item="${this.escHtml(r.canonical_name || '')}" onclick="app.compareItemRates(this.getAttribute('data-item'))">⚖️ Compare Vendors</button>
+          <button type="button" class="btn-admin-action" data-item="${this.escHtml(r.canonical_name || '')}" onclick="app.openAddTallyQuoteModal(this.getAttribute('data-item'))">+ Quote</button>
+          ${r.source_ref ? `<button type="button" class="btn-admin-action" data-pdf="${this.escHtml(r.source_ref)}" onclick="app.openTallySourcePdf(this.getAttribute('data-pdf'), this)">📄 Bill PDF</button>` : ''}
         </div>
       </div>
     `).join('');
@@ -1186,7 +1186,7 @@ class AttendanceApp {
               ${c.spread_pct > 0 ? `<span class="chip req">Spread: +${c.spread_pct}%</span>` : ''}
             </div>
           </div>
-          <button type="button" class="btn-admin-action" onclick="app.openAddTallyQuoteModal(${JSON.stringify(c.item_name || '')})">+ Quote</button>
+          <button type="button" class="btn-admin-action" data-item="${this.escHtml(c.item_name || '')}" onclick="app.openAddTallyQuoteModal(this.getAttribute('data-item'))">+ Quote</button>
         </div>
         ${(c.offers || []).map(o => `
           <div class="tally-offer-row">
@@ -1309,24 +1309,20 @@ class AttendanceApp {
       btnEl.innerText = '⏳ Opening...';
     }
     try {
-      const res = await fetch(`${this.apiBase}/api/admin/tally/source-pdf?path=${encodeURIComponent(sourceRef)}`, {
-        headers: this.getAuthHeaders()
+      const res = await fetch(`${this.apiBase}/api/admin/tally/source-pdf-ticket`, {
+        method: 'POST',
+        headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ path: sourceRef })
       });
-      if (!res.ok) {
-        const d = await res.json().catch(() => ({}));
-        throw new Error(d.error || `HTTP ${res.status}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.url) {
+        throw new Error(data.error || `HTTP ${res.status}`);
       }
-      const blob = await res.blob();
-      const fileName = String(sourceRef).split(/[\\/]/).pop() || 'bill.pdf';
-      const blobUrl = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = blobUrl;
-      a.download = fileName;
-      a.target = '_blank';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => { try { URL.revokeObjectURL(blobUrl); } catch {} }, 30000);
+      const fullUrl = `${this.apiBase}${data.url}`;
+      const opened = window.open(fullUrl, '_system') || window.open(fullUrl, '_blank');
+      if (!opened) {
+        window.location.href = fullUrl;
+      }
     } catch (e) {
       alert(`⚠️ Could not open source bill: ${e?.message || 'File not found'}`);
     } finally {
