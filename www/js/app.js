@@ -1,7 +1,7 @@
 // Smart Attendance Native App Controller v1.1.3 (Stitch Waste Water-Drop Brand Icon)
 
 const APP_VERSION = '1.1.4';
-const APP_WEB_VERSION = '1.1.4.10';
+const APP_WEB_VERSION = '1.1.4.11';
 const NATIVE_VERSION_CODE = 15;
 const LOCAL_RETENTION_DAYS = 61;
 const DURABLE_KEYS = [
@@ -70,6 +70,7 @@ class AttendanceApp {
     this._camGpsWatchId = null;
     this._camTorchOn = false;
     this._camTaskContext = null;
+    this._camFrameMode = 'auto';
     this.totalBreakMinutes = 0;
     this.shiftTiming = null;
     this.todaySchedule = null;
@@ -2324,6 +2325,7 @@ class AttendanceApp {
   clearEmpTaskPhoto() {
     this.pendingTaskPhotoBase64 = null;
     this.pendingTaskPhotoMeta = null;
+    this.resetTaskUploadProgress();
     const wrap = document.getElementById('emp-upd-photo-preview-wrap');
     const img = document.getElementById('emp-upd-photo-preview');
     const metaEl = document.getElementById('emp-upd-photo-meta');
@@ -2403,6 +2405,7 @@ class AttendanceApp {
     const torchBtn = document.getElementById('btn-cam-torch');
     const errBox = document.getElementById('cam-error-box');
     const shutter = document.getElementById('btn-cam-shutter');
+    const flashFx = document.getElementById('cam-flash-fx');
     if (siteTop) siteTop.innerText = `📍 ${siteInfo.shortName || siteInfo.name || siteInfo.id}`;
     if (taskTop) taskTop.innerText = task?.title || 'Live Task Photo Proof';
     if (torchBtn) {
@@ -2410,6 +2413,8 @@ class AttendanceApp {
       torchBtn.classList.remove('active');
     }
     this._camTorchOn = false;
+    if (flashFx) flashFx.classList.remove('active');
+    this.applyCameraFrameMode(this._camFrameMode || 'auto');
     if (errBox) errBox.style.display = 'none';
     if (shutter) shutter.disabled = true;
     if (overlay) overlay.style.display = 'flex';
@@ -2546,6 +2551,7 @@ class AttendanceApp {
     }
     this._camTorchOn = false;
     this._camTaskContext = null;
+    this._camFrameMode = 'auto';
     const overlay = document.getElementById('modal-camera-capture');
     if (overlay) overlay.style.display = 'none';
   }
@@ -2591,6 +2597,36 @@ class AttendanceApp {
     ctx.restore();
   }
 
+  applyCameraFrameMode(mode = 'auto') {
+    const valid = ['auto', 'landscape', 'portrait'].includes(mode) ? mode : 'auto';
+    this._camFrameMode = valid;
+    const box = document.getElementById('cam-frame-box');
+    const btn = document.getElementById('btn-cam-frame');
+    if (box) {
+      box.classList.remove('frame-auto', 'frame-landscape', 'frame-portrait');
+      box.classList.add(`frame-${valid}`);
+    }
+    if (btn) {
+      btn.innerText = valid === 'landscape' ? '🖼️ Horizontal' : (valid === 'portrait' ? '📱 Vertical' : '📐 Auto');
+      btn.classList.toggle('active', valid !== 'auto');
+    }
+  }
+
+  cycleCameraFrameMode() {
+    const order = ['auto', 'landscape', 'portrait'];
+    const idx = order.indexOf(this._camFrameMode || 'auto');
+    const next = order[(idx + 1) % order.length];
+    this.applyCameraFrameMode(next);
+  }
+
+  triggerCameraShutterFlash() {
+    const fx = document.getElementById('cam-flash-fx');
+    if (!fx) return;
+    fx.classList.remove('active');
+    void fx.offsetWidth;
+    fx.classList.add('active');
+  }
+
   captureTimestampedPhoto() {
     const video = document.getElementById('cam-live-video');
     const shutter = document.getElementById('btn-cam-shutter');
@@ -2609,9 +2645,29 @@ class AttendanceApp {
         siteInfo: this.resolveTaskSiteInfo(null),
         employeeName: this.currentEmployee?.name || 'Staff'
       };
+
+      const srcW = video.videoWidth;
+      const srcH = video.videoHeight;
+      let sx = 0;
+      let sy = 0;
+      let sw = srcW;
+      let sh = srcH;
+      const mode = this._camFrameMode || 'auto';
+      const targetAspect = mode === 'landscape' ? (4 / 3) : (mode === 'portrait' ? (3 / 4) : null);
+      if (targetAspect) {
+        const srcAspect = srcW / srcH;
+        if (srcAspect > targetAspect) {
+          sw = Math.round(srcH * targetAspect);
+          sx = Math.round((srcW - sw) / 2);
+        } else if (srcAspect < targetAspect) {
+          sh = Math.round(srcW / targetAspect);
+          sy = Math.round((srcH - sh) / 2);
+        }
+      }
+
       const maxDim = 1440;
-      let w = video.videoWidth;
-      let h = video.videoHeight;
+      let w = sw;
+      let h = sh;
       if (w > maxDim || h > maxDim) {
         if (w >= h) {
           h = Math.round((h * maxDim) / w);
@@ -2626,7 +2682,7 @@ class AttendanceApp {
       canvas.width = w;
       canvas.height = h;
       const ctx = canvas.getContext('2d');
-      ctx.drawImage(video, 0, 0, w, h);
+      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, w, h);
 
       const now = new Date();
       const istStamp = this.formatIstStampParts(now);
@@ -2658,7 +2714,8 @@ class AttendanceApp {
         accuracyMeters: hasGps ? (coords.acc ?? null) : null,
         siteId: ctxInfo.siteInfo?.id || 'SW_Office',
         siteName: siteLabel,
-        source: 'in_app_camera'
+        source: 'in_app_camera',
+        orientation: w >= h ? 'horizontal' : 'vertical'
       };
 
       const prevImg = document.getElementById('emp-upd-photo-preview');
@@ -2670,13 +2727,82 @@ class AttendanceApp {
       const errUpd = document.getElementById('emp-upd-error');
       if (errUpd) errUpd.style.display = 'none';
 
-      this.closeTaskCameraModal();
+      this.triggerCameraShutterFlash();
+      setTimeout(() => this.closeTaskCameraModal(), 160);
     } catch (e) {
       this.logDiag('error', 'PHOTO_CAPTURE', e?.message || 'Canvas capture failed');
       if (errText) errText.innerText = `Capture failed: ${e?.message || 'Unknown error'}`;
       if (errBox) errBox.style.display = 'block';
       if (shutter) shutter.disabled = false;
     }
+  }
+
+  setTaskUploadProgress(pct, labelText = '📤 Uploading...', subText = '') {
+    const wrap = document.getElementById('emp-upd-upload-progress');
+    const bar = document.getElementById('emp-upd-upload-bar');
+    const pctEl = document.getElementById('emp-upd-upload-pct');
+    const labelEl = document.getElementById('emp-upd-upload-label');
+    const subEl = document.getElementById('emp-upd-upload-bytes');
+    const clamped = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+    if (wrap) wrap.style.display = 'block';
+    if (bar) bar.style.width = `${clamped}%`;
+    if (pctEl) pctEl.innerText = `${clamped}%`;
+    if (labelEl) labelEl.innerText = labelText;
+    if (subEl) subEl.innerText = subText;
+  }
+
+  resetTaskUploadProgress() {
+    const wrap = document.getElementById('emp-upd-upload-progress');
+    const bar = document.getElementById('emp-upd-upload-bar');
+    const pctEl = document.getElementById('emp-upd-upload-pct');
+    const btn = document.getElementById('btn-emp-submit-task');
+    if (wrap) wrap.style.display = 'none';
+    if (bar) bar.style.width = '0%';
+    if (pctEl) pctEl.innerText = '0%';
+    if (btn) btn.innerText = '💾 Save Task Update';
+  }
+
+  postJsonWithUploadProgress(path, payloadObj, onProgress = null, timeoutMs = 30000) {
+    const body = JSON.stringify(payloadObj);
+    const sendXhr = (baseUrl, tMs) => new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${baseUrl}${path}`, true);
+      xhr.timeout = tMs;
+      const headers = this.getAuthHeaders({ 'Content-Type': 'application/json' });
+      for (const [k, v] of Object.entries(headers)) {
+        if (v !== undefined && v !== null) xhr.setRequestHeader(k, String(v));
+      }
+      if (xhr.upload && typeof onProgress === 'function') {
+        xhr.upload.onprogress = ev => {
+          if (ev.lengthComputable && ev.total > 0) {
+            const pct = Math.min(99, Math.round((ev.loaded / ev.total) * 100));
+            onProgress({ pct, loaded: ev.loaded, total: ev.total, phase: ev.loaded >= ev.total ? 'processing' : 'uploading' });
+          }
+        };
+        xhr.upload.onload = () => {
+          onProgress({ pct: 99, loaded: body.length, total: body.length, phase: 'processing' });
+        };
+      }
+      xhr.onload = () => {
+        let data = {};
+        try { data = JSON.parse(xhr.responseText || '{}'); } catch {}
+        resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, data });
+      };
+      xhr.onerror = () => reject(new Error('Network error during upload'));
+      xhr.ontimeout = () => reject(new Error('Upload timed out'));
+      xhr.send(body);
+    });
+
+    return sendXhr(this.apiBase, timeoutMs).catch(async firstErr => {
+      const altBase = this.apiBase === PRIMARY_API ? LOCAL_API : PRIMARY_API;
+      try {
+        const altRes = await sendXhr(altBase, Math.min(timeoutMs, 15000));
+        if (altRes) this.apiBase = altBase;
+        return altRes;
+      } catch {
+        throw firstErr;
+      }
+    });
   }
 
   async submitEmployeeTaskUpdate() {
@@ -2688,6 +2814,7 @@ class AttendanceApp {
     const btn = document.getElementById('btn-emp-submit-task');
 
     errBox.style.display = 'none';
+    this.resetTaskUploadProgress();
     if (status === 'completed' && task?.requireNote && !note) {
       errBox.innerText = '⚠️ Please enter a completion note before marking this task Done.';
       errBox.style.display = 'block';
@@ -2739,26 +2866,47 @@ class AttendanceApp {
       }
     }
 
+    const hasPhoto = Boolean(payload.imageBase64);
+    const timeoutMs = hasPhoto ? 35000 : 10000;
     btn.disabled = true;
+    btn.innerText = hasPhoto ? '📤 Uploading 0%...' : '💾 Saving...';
+    if (hasPhoto) {
+      this.setTaskUploadProgress(2, '📤 Uploading stamped photo...', 'Connecting to server...');
+    }
+
     try {
-      const controller = new AbortController();
-      const id = setTimeout(() => controller.abort(), 5000);
-      const res = await fetch(`${this.apiBase}/api/tasks/${encodeURIComponent(this.activeEmpTaskId)}/update`, {
-        method: 'POST',
-        headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify(payload),
-        signal: controller.signal
-      });
-      clearTimeout(id);
-      const data = await res.json();
+      const res = await this.postJsonWithUploadProgress(
+        `/api/tasks/${encodeURIComponent(this.activeEmpTaskId)}/update`,
+        payload,
+        ({ pct, loaded, total, phase }) => {
+          const kbLoaded = Math.round(loaded / 1024);
+          const kbTotal = Math.max(1, Math.round(total / 1024));
+          if (phase === 'processing') {
+            btn.innerText = '⚙️ Saving (99%)...';
+            this.setTaskUploadProgress(99, '⚙️ Organizing & saving on server...', `${kbTotal} KB uploaded`);
+          } else {
+            btn.innerText = `📤 Uploading ${pct}%...`;
+            this.setTaskUploadProgress(pct, hasPhoto ? '📤 Uploading stamped photo...' : '📤 Sending update...', `${kbLoaded} KB / ${kbTotal} KB`);
+          }
+        },
+        timeoutMs
+      );
+      const data = res.data || {};
       if (res.ok && data.success) {
+        if (hasPhoto) {
+          this.setTaskUploadProgress(100, '✅ Photo uploaded & saved!', '100% complete');
+          await new Promise(r => setTimeout(r, 260));
+        }
+        this.resetTaskUploadProgress();
         this.closeEmployeeTaskModal();
         await this.loadMyTasks();
       } else {
+        this.resetTaskUploadProgress();
         errBox.innerText = data.error || 'Could not update task.';
         errBox.style.display = 'block';
       }
     } catch {
+      this.resetTaskUploadProgress();
       // Queue task update offline cleanly and apply optimistically
       let q = [];
       try { q = JSON.parse(localStorage.getItem('app_pending_task_updates') || '[]'); } catch {}
@@ -2775,6 +2923,7 @@ class AttendanceApp {
       alert('📴 Server offline: Task update saved on phone and will auto-sync when connection returns.');
     } finally {
       btn.disabled = false;
+      btn.innerText = '💾 Save Task Update';
     }
   }
 
@@ -4427,11 +4576,12 @@ class AttendanceApp {
     let syncedAny = false;
     for (const item of queue) {
       try {
-        const res = await fetch(`${this.apiBase}/api/tasks/${encodeURIComponent(item.taskId)}/update`, {
-          method: 'POST',
-          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify(item)
-        });
+        const res = await this.postJsonWithUploadProgress(
+          `/api/tasks/${encodeURIComponent(item.taskId)}/update`,
+          item,
+          null,
+          item.imageBase64 ? 35000 : 10000
+        );
         if (res.ok || (res.status >= 400 && res.status < 500 && res.status !== 401 && res.status !== 408 && res.status !== 429)) {
           if (res.ok) syncedAny = true;
         } else {

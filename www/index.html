@@ -993,6 +993,16 @@
             </div>
           </div>
           <div id="emp-upd-error" class="error-box" style="display: none;"></div>
+          <div id="emp-upd-upload-progress" class="upload-progress-wrap" style="display: none;">
+            <div class="upload-progress-head">
+              <span id="emp-upd-upload-label">📤 Uploading photo...</span>
+              <strong id="emp-upd-upload-pct">0%</strong>
+            </div>
+            <div class="upload-progress-track">
+              <div id="emp-upd-upload-bar" class="upload-progress-bar" style="width: 0%;"></div>
+            </div>
+            <div id="emp-upd-upload-bytes" class="upload-progress-sub">Preparing upload...</div>
+          </div>
           <button type="button" id="btn-emp-submit-task" class="btn-primary" onclick="app.submitEmployeeTaskUpdate()" style="width: 100%;">
             💾 Save Task Update
           </button>
@@ -1157,14 +1167,18 @@
           <div id="cam-topbar-site" class="camera-topbar-site">📍 Resolving site...</div>
           <div id="cam-topbar-task" class="camera-topbar-task">Live Task Proof Camera</div>
         </div>
-        <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
+        <div class="camera-topbar-actions">
+          <button type="button" id="btn-cam-frame" class="camera-pill-btn" onclick="app.cycleCameraFrameMode()" title="Switch Vertical / Horizontal frame">📐 Auto</button>
           <button type="button" id="btn-cam-torch" class="camera-pill-btn" onclick="app.toggleCameraTorch()" style="display: none;">🔦 Flash</button>
           <button type="button" class="camera-pill-btn" onclick="app.closeTaskCameraModal()">✕ Close</button>
         </div>
       </div>
 
       <div class="camera-viewport">
-        <video id="cam-live-video" autoplay playsinline muted></video>
+        <div id="cam-frame-box" class="camera-frame-box frame-auto">
+          <video id="cam-live-video" autoplay playsinline muted></video>
+        </div>
+        <div id="cam-flash-fx" class="camera-flash-fx"></div>
         <div id="cam-error-box" class="camera-error-box" style="display: none;">
           <div id="cam-error-text" style="font-size: 13px; line-height: 1.4;">Camera unavailable.</div>
           <button type="button" class="btn-primary" style="margin-top: 10px; width: auto; padding: 8px 16px;" onclick="app.startCameraStream()">🔄 Retry Camera</button>
@@ -1177,7 +1191,7 @@
       </div>
 
       <div class="camera-controls">
-        <div style="font-size: 11px; color: #CBD5E1; text-align: center; margin-bottom: 8px;">Tap shutter to capture with permanent Date/Time, GPS &amp; Site stamp</div>
+        <div class="camera-hint-text">Tap shutter to capture with Date/Time, GPS &amp; Site stamp</div>
         <button type="button" id="btn-cam-shutter" class="camera-shutter-btn" onclick="app.captureTimestampedPhoto()" disabled aria-label="Capture timestamped photo">
           <span class="camera-shutter-inner"></span>
         </button>
