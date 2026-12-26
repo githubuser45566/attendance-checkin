@@ -123,6 +123,25 @@ body {
   overflow: hidden;
 }
 
+.time-card::after {
+  content: '';
+  position: absolute;
+  top: -40%;
+  left: -60%;
+  width: 55%;
+  height: 180%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.14), transparent);
+  transform: rotate(22deg);
+  animation: heroSheen 5.5s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes heroSheen {
+  0%, 55% { left: -65%; opacity: 0; }
+  65% { opacity: 1; }
+  90%, 100% { left: 135%; opacity: 0; }
+}
+
 .clock-display {
   font-size: 38px;
   font-weight: 900;
@@ -166,6 +185,13 @@ body {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  position: relative;
+  animation: gpsIconPulse 2.4s ease-in-out infinite;
+}
+
+@keyframes gpsIconPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.28); transform: scale(1); }
+  50% { box-shadow: 0 0 0 7px rgba(16, 185, 129, 0); transform: scale(1.04); }
 }
 
 .geo-text {
@@ -271,6 +297,12 @@ body {
 .duty-status-badge.active {
   background: #D1FAE5;
   color: #065F46;
+  animation: liveDutyGlow 2.2s ease-in-out infinite;
+}
+
+@keyframes liveDutyGlow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.35); }
+  50% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }
 }
 
 .duty-status-badge.on-break {
@@ -451,8 +483,49 @@ body {
   background: linear-gradient(135deg, #10B981, #059669);
 }
 
+.punch-btn.punch-in:not(:disabled) {
+  animation: punchReadyGreen 2.2s ease-in-out infinite;
+}
+
 .punch-btn.punch-out {
   background: linear-gradient(135deg, #EF4444, #B91C1C);
+}
+
+.punch-btn.punch-out:not(:disabled) {
+  animation: punchReadyRed 2.2s ease-in-out infinite;
+}
+
+@keyframes punchReadyGreen {
+  0%, 100% { box-shadow: 0 6px 16px -4px rgba(5, 150, 105, 0.42), 0 0 0 0 rgba(16, 185, 129, 0.35); }
+  50% { box-shadow: 0 10px 22px -4px rgba(5, 150, 105, 0.55), 0 0 0 7px rgba(16, 185, 129, 0); }
+}
+
+@keyframes punchReadyRed {
+  0%, 100% { box-shadow: 0 6px 16px -4px rgba(220, 38, 38, 0.42), 0 0 0 0 rgba(239, 68, 68, 0.32); }
+  50% { box-shadow: 0 10px 22px -4px rgba(220, 38, 38, 0.55), 0 0 0 7px rgba(239, 68, 68, 0); }
+}
+
+/* Punch Screen Staggered Entrance & Tab Transitions */
+#emp-tab-attendance > .time-card {
+  animation: punchCascade 0.36s cubic-bezier(0.16, 1, 0.3, 1) 0ms both;
+}
+#emp-tab-attendance > .duty-card {
+  animation: punchCascade 0.38s cubic-bezier(0.16, 1, 0.3, 1) 60ms both;
+}
+#emp-tab-attendance > .geo-card {
+  animation: punchCascade 0.4s cubic-bezier(0.16, 1, 0.3, 1) 120ms both;
+}
+#emp-tab-attendance > .action-buttons-group {
+  animation: punchCascade 0.42s cubic-bezier(0.16, 1, 0.3, 1) 180ms both;
+}
+#emp-tab-shifts > .card,
+#emp-tab-tasks > .card {
+  animation: punchCascade 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes punchCascade {
+  from { opacity: 0; transform: translateY(14px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 .punch-btn.punch-break {
