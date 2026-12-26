@@ -1,7 +1,7 @@
 // Smart Attendance Native App Controller v1.1.3 (Stitch Waste Water-Drop Brand Icon)
 
 const APP_VERSION = '1.1.4';
-const APP_WEB_VERSION = '1.1.4.9';
+const APP_WEB_VERSION = '1.1.4.10';
 const NATIVE_VERSION_CODE = 15;
 const LOCAL_RETENTION_DAYS = 61;
 const DURABLE_KEYS = [
@@ -63,6 +63,13 @@ class AttendanceApp {
     // v1.0.7 state: silent diagnostics, break tracking, task photo proof, custom date selection & OTA
     this.deviceInfo = {};
     this.activeBreak = null;
+    this.pendingTaskPhotoBase64 = null;
+    this.pendingTaskPhotoMeta = null;
+    this._camStream = null;
+    this._camHudTimer = null;
+    this._camGpsWatchId = null;
+    this._camTorchOn = false;
+    this._camTaskContext = null;
     this.totalBreakMinutes = 0;
     this.shiftTiming = null;
     this.todaySchedule = null;
@@ -1952,7 +1959,13 @@ class AttendanceApp {
 
   async loadProtectedTaskImage(filename, imgEl) {
     try {
-      const res = await fetch(`${this.apiBase}/api/task-images/${encodeURIComponent(filename)}`, {
+      const safePath = String(filename || '')
+        .replace(/\\/g, '/')
+        .split('/')
+        .filter(Boolean)
+        .map(seg => encodeURIComponent(seg))
+        .join('/');
+      const res = await fetch(`${this.apiBase}/api/task-images/${safePath}`, {
         headers: this.getAuthHeaders()
       });
       if (!res.ok) return;
@@ -2251,8 +2264,8 @@ class AttendanceApp {
     const photoLabel = document.getElementById('emp-upd-photo-label');
     if (photoLabel) {
       photoLabel.innerText = task.requireImage
-        ? '📷 Completion Photo Proof (Required for Done):'
-        : '📷 Attach / Capture Photo (Optional):';
+        ? '📸 Live Timestamp Camera Photo (Required for Done):'
+        : '📸 Live Timestamp Camera Photo (Optional):';
     }
 
     const gpsBox = document.getElementById('emp-upd-gps-box');
@@ -2302,6 +2315,7 @@ class AttendanceApp {
   }
 
   closeEmployeeTaskModal() {
+    this.closeTaskCameraModal();
     document.getElementById('modal-emp-task-update').style.display = 'none';
     this.activeEmpTaskId = null;
     this.clearEmpTaskPhoto();
@@ -2309,58 +2323,360 @@ class AttendanceApp {
 
   clearEmpTaskPhoto() {
     this.pendingTaskPhotoBase64 = null;
-    const input = document.getElementById('emp-upd-photo-input');
+    this.pendingTaskPhotoMeta = null;
     const wrap = document.getElementById('emp-upd-photo-preview-wrap');
     const img = document.getElementById('emp-upd-photo-preview');
-    if (input) input.value = '';
+    const metaEl = document.getElementById('emp-upd-photo-meta');
     if (img) img.removeAttribute('src');
+    if (metaEl) metaEl.innerText = '';
     if (wrap) wrap.style.display = 'none';
   }
 
-  onEmpTaskPhotoSelected(ev) {
-    const file = ev?.target?.files?.[0];
-    if (!file) return;
-    const errBox = document.getElementById('emp-upd-error');
-    if (errBox) errBox.style.display = 'none';
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        try {
-          const maxDim = 1024;
-          let w = img.width;
-          let h = img.height;
-          if (w > maxDim || h > maxDim) {
-            if (w >= h) {
-              h = Math.round((h * maxDim) / w);
-              w = maxDim;
-            } else {
-              w = Math.round((w * maxDim) / h);
-              h = maxDim;
-            }
-          }
-          const canvas = document.createElement('canvas');
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, w, h);
-          const compressed = canvas.toDataURL('image/jpeg', 0.72);
-          this.pendingTaskPhotoBase64 = compressed;
-          const prevImg = document.getElementById('emp-upd-photo-preview');
-          const prevWrap = document.getElementById('emp-upd-photo-preview-wrap');
-          if (prevImg) prevImg.src = compressed;
-          if (prevWrap) prevWrap.style.display = 'block';
-        } catch (e) {
-          this.logDiag('error', 'PHOTO_COMPRESS', e?.message || 'Image compress failed');
-        }
-      };
-      img.onerror = () => {
-        this.logDiag('error', 'PHOTO_READ', 'Could not decode selected image');
-      };
-      img.src = reader.result;
+  resolveTaskSiteInfo(task) {
+    const taskSiteKey = task?.siteId && task.siteId !== 'EMP_ASSIGNED' ? task.siteId : '';
+    if (taskSiteKey && SITES[taskSiteKey]) {
+      return SITES[taskSiteKey];
+    }
+    if (this.isInsideGeofence && this.activeSite?.id) {
+      return this.activeSite;
+    }
+    if (this.activeShift?.siteKey && SITES[this.activeShift.siteKey]) {
+      return SITES[this.activeShift.siteKey];
+    }
+    const empSiteKey = this.currentEmployee?.assignedSite || 'SW_Office';
+    if (SITES[empSiteKey]) {
+      return SITES[empSiteKey];
+    }
+    return {
+      id: taskSiteKey || empSiteKey || 'Site',
+      name: this.activeShift?.siteName || taskSiteKey || empSiteKey || 'Work Site',
+      shortName: this.activeShift?.siteName || taskSiteKey || empSiteKey || 'Work Site'
     };
-    reader.readAsDataURL(file);
+  }
+
+  formatIstStampParts(date = new Date()) {
+    try {
+      const formatted = new Intl.DateTimeFormat('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: true
+      }).format(date);
+      return `${formatted} IST`;
+    } catch {
+      return `${new Date(date.getTime() + 5.5 * 3600 * 1000).toISOString().replace('T', ' ').slice(0, 19)} IST`;
+    }
+  }
+
+  refreshCameraHud() {
+    const ctx = this._camTaskContext;
+    if (!ctx) return;
+    const line1 = document.getElementById('cam-hud-line1');
+    const line2 = document.getElementById('cam-hud-line2');
+    const line3 = document.getElementById('cam-hud-line3');
+    const siteLabel = ctx.siteInfo?.name || ctx.siteInfo?.shortName || ctx.siteInfo?.id || 'Work Site';
+    if (line1) line1.innerText = `📍 ${siteLabel}  •  ${ctx.task?.title || 'Task Photo'}`;
+    if (line2) line2.innerText = `🕒 ${this.formatIstStampParts(new Date())}  •  👤 ${ctx.employeeName}`;
+    if (line3) {
+      if (this.userCoords && Number.isFinite(this.userCoords.lat) && Number.isFinite(this.userCoords.lng)) {
+        const accPart = this.userCoords.acc ? ` (±${this.userCoords.acc}m)` : '';
+        line3.innerText = `🌐 GPS: ${this.userCoords.lat.toFixed(6)}, ${this.userCoords.lng.toFixed(6)}${accPart}`;
+      } else {
+        line3.innerText = '🌐 GPS: Acquiring high-accuracy coordinates...';
+      }
+    }
+  }
+
+  async openTaskCameraModal() {
+    const task = this.cachedMyTasks.find(t => t.id === this.activeEmpTaskId) || null;
+    const siteInfo = this.resolveTaskSiteInfo(task);
+    const employeeName = this.currentEmployee?.name || this.currentEmployee?.phone || 'Staff';
+    this._camTaskContext = { task, siteInfo, employeeName };
+
+    const overlay = document.getElementById('modal-camera-capture');
+    const siteTop = document.getElementById('cam-topbar-site');
+    const taskTop = document.getElementById('cam-topbar-task');
+    const torchBtn = document.getElementById('btn-cam-torch');
+    const errBox = document.getElementById('cam-error-box');
+    const shutter = document.getElementById('btn-cam-shutter');
+    if (siteTop) siteTop.innerText = `📍 ${siteInfo.shortName || siteInfo.name || siteInfo.id}`;
+    if (taskTop) taskTop.innerText = task?.title || 'Live Task Photo Proof';
+    if (torchBtn) {
+      torchBtn.style.display = 'none';
+      torchBtn.classList.remove('active');
+    }
+    this._camTorchOn = false;
+    if (errBox) errBox.style.display = 'none';
+    if (shutter) shutter.disabled = true;
+    if (overlay) overlay.style.display = 'flex';
+
+    this.refreshLocation();
+    if (navigator.geolocation && typeof navigator.geolocation.watchPosition === 'function') {
+      try {
+        if (this._camGpsWatchId != null) {
+          navigator.geolocation.clearWatch(this._camGpsWatchId);
+        }
+        this._camGpsWatchId = navigator.geolocation.watchPosition(
+          pos => {
+            this.userCoords = {
+              lat: pos.coords.latitude,
+              lng: pos.coords.longitude,
+              acc: Math.round(pos.coords.accuracy || 0)
+            };
+            this.refreshCameraHud();
+          },
+          () => {},
+          { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 }
+        );
+      } catch {}
+    }
+
+    this.refreshCameraHud();
+    if (this._camHudTimer) clearInterval(this._camHudTimer);
+    this._camHudTimer = setInterval(() => this.refreshCameraHud(), 1000);
+    await this.startCameraStream();
+  }
+
+  async startCameraStream() {
+    this.stopCameraStreamTracks();
+    const video = document.getElementById('cam-live-video');
+    const errBox = document.getElementById('cam-error-box');
+    const errText = document.getElementById('cam-error-text');
+    const shutter = document.getElementById('btn-cam-shutter');
+    const torchBtn = document.getElementById('btn-cam-torch');
+    if (errBox) errBox.style.display = 'none';
+    if (shutter) shutter.disabled = true;
+
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      if (errText) errText.innerText = 'Built-in live camera is unavailable in this WebView/browser context.';
+      if (errBox) errBox.style.display = 'block';
+      return;
+    }
+
+    const constraintsList = [
+      { video: { facingMode: { exact: 'environment' }, width: { ideal: 1600 }, height: { ideal: 1200 } }, audio: false },
+      { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false },
+      { video: true, audio: false }
+    ];
+
+    let stream = null;
+    let lastErr = null;
+    for (const c of constraintsList) {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(c);
+        if (stream) break;
+      } catch (e) {
+        lastErr = e;
+        if (e?.name === 'NotAllowedError' || e?.name === 'PermissionDeniedError') break;
+      }
+    }
+
+    if (!stream) {
+      const msg = (lastErr?.name === 'NotAllowedError' || lastErr?.name === 'PermissionDeniedError')
+        ? 'Camera permission denied. Please allow Camera access for Smart Attendance in Android Settings and tap Retry.'
+        : `Could not open rear camera (${lastErr?.message || 'hardware busy'}). Close other camera apps and tap Retry.`;
+      this.logDiag('warn', 'CAM_OPEN', msg);
+      if (errText) errText.innerText = msg;
+      if (errBox) errBox.style.display = 'block';
+      return;
+    }
+
+    this._camStream = stream;
+    if (video) {
+      video.srcObject = stream;
+      try { await video.play(); } catch {}
+      if (shutter) shutter.disabled = false;
+    }
+
+    try {
+      const track = stream.getVideoTracks()[0];
+      const caps = track && typeof track.getCapabilities === 'function' ? track.getCapabilities() : null;
+      if (caps && caps.torch && torchBtn) {
+        torchBtn.style.display = 'inline-flex';
+      }
+    } catch {}
+  }
+
+  async toggleCameraTorch() {
+    if (!this._camStream) return;
+    const track = this._camStream.getVideoTracks()[0];
+    if (!track || typeof track.applyConstraints !== 'function') return;
+    const next = !this._camTorchOn;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: next }] });
+      this._camTorchOn = next;
+      const torchBtn = document.getElementById('btn-cam-torch');
+      if (torchBtn) {
+        torchBtn.classList.toggle('active', next);
+        torchBtn.innerText = next ? '🔦 Flash ON' : '🔦 Flash';
+      }
+    } catch (e) {
+      this.logDiag('warn', 'CAM_TORCH', e?.message || 'Torch unsupported');
+    }
+  }
+
+  stopCameraStreamTracks() {
+    if (this._camStream) {
+      try {
+        for (const t of this._camStream.getTracks()) {
+          t.stop();
+        }
+      } catch {}
+      this._camStream = null;
+    }
+    const video = document.getElementById('cam-live-video');
+    if (video) {
+      try { video.srcObject = null; } catch {}
+    }
+  }
+
+  closeTaskCameraModal() {
+    this.stopCameraStreamTracks();
+    if (this._camHudTimer) {
+      clearInterval(this._camHudTimer);
+      this._camHudTimer = null;
+    }
+    if (this._camGpsWatchId != null && navigator.geolocation) {
+      try { navigator.geolocation.clearWatch(this._camGpsWatchId); } catch {}
+      this._camGpsWatchId = null;
+    }
+    this._camTorchOn = false;
+    this._camTaskContext = null;
+    const overlay = document.getElementById('modal-camera-capture');
+    if (overlay) overlay.style.display = 'none';
+  }
+
+  drawTimestampOverlayOnCanvas(ctx, w, h, stamp) {
+    const padX = Math.max(14, Math.round(w * 0.022));
+    const fontSize = Math.max(16, Math.round(Math.min(w, h) * 0.028));
+    const lineH = Math.round(fontSize * 1.42);
+    const barPadY = Math.round(fontSize * 0.75);
+    const barHeight = barPadY * 2 + lineH * 3;
+    const barTop = h - barHeight;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    ctx.fillRect(0, barTop, w, barHeight);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.85)';
+    ctx.fillRect(0, barTop, w, Math.max(3, Math.round(fontSize * 0.14)));
+
+    const maxTextW = w - padX * 2;
+    ctx.textBaseline = 'top';
+    ctx.font = `700 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+    ctx.fillStyle = '#38BDF8';
+    ctx.fillText(`📍 ${stamp.siteLine}`, padX, barTop + barPadY, maxTextW);
+
+    ctx.font = `600 ${Math.round(fontSize * 0.92)}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fillText(`🕒 ${stamp.timeLine}`, padX, barTop + barPadY + lineH, maxTextW);
+
+    ctx.fillStyle = stamp.hasGps ? '#A7F3D0' : '#FDE68A';
+    ctx.fillText(`🌐 ${stamp.gpsLine}`, padX, barTop + barPadY + lineH * 2, maxTextW);
+
+    const wmText = 'Stitch Waste • Live Verified';
+    const wmFont = Math.max(12, Math.round(fontSize * 0.72));
+    ctx.font = `600 ${wmFont}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+    const wmW = Math.min(w - padX * 2, ctx.measureText(wmText).width + 16);
+    const wmH = wmFont + 10;
+    const wmX = w - wmW - padX;
+    const wmY = padX;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
+    ctx.fillRect(wmX, wmY, wmW, wmH);
+    ctx.fillStyle = '#E2E8F0';
+    ctx.fillText(wmText, wmX + 8, wmY + 5, wmW - 16);
+    ctx.restore();
+  }
+
+  captureTimestampedPhoto() {
+    const video = document.getElementById('cam-live-video');
+    const shutter = document.getElementById('btn-cam-shutter');
+    const errBox = document.getElementById('cam-error-box');
+    const errText = document.getElementById('cam-error-text');
+    if (!video || !video.videoWidth || !video.videoHeight) {
+      if (errText) errText.innerText = 'Camera preview is still warming up. Wait a moment and tap capture again.';
+      if (errBox) errBox.style.display = 'block';
+      return;
+    }
+
+    if (shutter) shutter.disabled = true;
+    try {
+      const ctxInfo = this._camTaskContext || {
+        task: this.cachedMyTasks.find(t => t.id === this.activeEmpTaskId),
+        siteInfo: this.resolveTaskSiteInfo(null),
+        employeeName: this.currentEmployee?.name || 'Staff'
+      };
+      const maxDim = 1440;
+      let w = video.videoWidth;
+      let h = video.videoHeight;
+      if (w > maxDim || h > maxDim) {
+        if (w >= h) {
+          h = Math.round((h * maxDim) / w);
+          w = maxDim;
+        } else {
+          w = Math.round((w * maxDim) / h);
+          h = maxDim;
+        }
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video, 0, 0, w, h);
+
+      const now = new Date();
+      const istStamp = this.formatIstStampParts(now);
+      const siteLabel = ctxInfo.siteInfo?.name || ctxInfo.siteInfo?.shortName || ctxInfo.siteInfo?.id || 'Work Site';
+      const coords = this.userCoords;
+      const hasGps = Boolean(coords && Number.isFinite(coords.lat) && Number.isFinite(coords.lng));
+      const accStr = hasGps && coords.acc ? ` (±${coords.acc}m)` : '';
+      const gpsLine = hasGps
+        ? `GPS: ${coords.lat.toFixed(6)}, ${coords.lng.toFixed(6)}${accStr}`
+        : 'GPS: Signal unavailable at capture';
+
+      this.drawTimestampOverlayOnCanvas(ctx, w, h, {
+        siteLine: `${siteLabel} • ${ctxInfo.task?.title || 'Task Proof'}`,
+        timeLine: `${istStamp} • ${ctxInfo.employeeName}`,
+        gpsLine,
+        hasGps
+      });
+
+      let compressed = canvas.toDataURL('image/jpeg', 0.82);
+      if (compressed.length > 2100000) {
+        compressed = canvas.toDataURL('image/jpeg', 0.68);
+      }
+
+      this.pendingTaskPhotoBase64 = compressed;
+      this.pendingTaskPhotoMeta = {
+        capturedAt: now.toISOString(),
+        lat: hasGps ? coords.lat : null,
+        lng: hasGps ? coords.lng : null,
+        accuracyMeters: hasGps ? (coords.acc ?? null) : null,
+        siteId: ctxInfo.siteInfo?.id || 'SW_Office',
+        siteName: siteLabel,
+        source: 'in_app_camera'
+      };
+
+      const prevImg = document.getElementById('emp-upd-photo-preview');
+      const prevWrap = document.getElementById('emp-upd-photo-preview-wrap');
+      const metaEl = document.getElementById('emp-upd-photo-meta');
+      if (prevImg) prevImg.src = compressed;
+      if (metaEl) metaEl.innerText = `📍 ${siteLabel} • 🕒 ${istStamp} • 🌐 ${gpsLine}`;
+      if (prevWrap) prevWrap.style.display = 'block';
+      const errUpd = document.getElementById('emp-upd-error');
+      if (errUpd) errUpd.style.display = 'none';
+
+      this.closeTaskCameraModal();
+    } catch (e) {
+      this.logDiag('error', 'PHOTO_CAPTURE', e?.message || 'Canvas capture failed');
+      if (errText) errText.innerText = `Capture failed: ${e?.message || 'Unknown error'}`;
+      if (errBox) errBox.style.display = 'block';
+      if (shutter) shutter.disabled = false;
+    }
   }
 
   async submitEmployeeTaskUpdate() {
@@ -2397,6 +2713,9 @@ class AttendanceApp {
     };
     if (this.pendingTaskPhotoBase64) {
       payload.imageBase64 = this.pendingTaskPhotoBase64;
+      if (this.pendingTaskPhotoMeta) {
+        payload.captureMeta = this.pendingTaskPhotoMeta;
+      }
     }
     if (this.userCoords) {
       payload.lat = this.userCoords.lat;
