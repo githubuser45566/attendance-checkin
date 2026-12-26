@@ -1333,6 +1333,28 @@
       </div>
     </div>
 
+    <!-- 23. IN-APP BILL PDF / IMAGE VIEWER MODAL (ADMIN) -->
+    <div id="modal-tally-bill-viewer" class="bill-viewer-overlay" style="display: none;">
+      <div class="bill-viewer-topbar">
+        <div style="min-width: 0; flex: 1;">
+          <div id="bill-viewer-title" class="bill-viewer-title">Bill Document</div>
+          <div id="bill-viewer-meta" class="bill-viewer-meta">Loading...</div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+          <button type="button" id="btn-bill-download" class="camera-pill-btn" onclick="app.downloadCurrentTallyBill()">⬇️ Download</button>
+          <button type="button" class="camera-pill-btn" onclick="app.closeTallyBillViewer()">✕ Close</button>
+        </div>
+      </div>
+      <div id="bill-viewer-zoombar" class="bill-viewer-zoombar">
+        <button type="button" class="camera-pill-btn" onclick="app.zoomTallyBill(-0.25)">➖</button>
+        <span id="bill-viewer-zoom-label" style="font-size: 12px; font-weight: 700; min-width: 48px; text-align: center;">100%</span>
+        <button type="button" class="camera-pill-btn" onclick="app.zoomTallyBill(0.25)">➕</button>
+      </div>
+      <div id="bill-viewer-body" class="bill-viewer-body">
+        <p style="color: #CBD5E1; text-align: center; padding: 28px 16px;">Loading bill document...</p>
+      </div>
+    </div>
+
   </div>
 
   <script src="js/app.js"></script>

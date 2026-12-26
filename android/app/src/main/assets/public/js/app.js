@@ -1,7 +1,7 @@
 // Smart Attendance Native App Controller v1.1.3 (Stitch Waste Water-Drop Brand Icon)
 
 const APP_VERSION = '1.1.4';
-const APP_WEB_VERSION = '1.1.4.16';
+const APP_WEB_VERSION = '1.1.4.17';
 const NATIVE_VERSION_CODE = 15;
 const LOCAL_RETENTION_DAYS = 61;
 const DURABLE_KEYS = [
@@ -94,6 +94,9 @@ class AttendanceApp {
     this.tallyRatesSubtab = 'history';
     this._tallyCompareCache = [];
     this._tallySearchTimer = null;
+    this._billViewer = { sourceRef: '', pdfDoc: null, zoom: 1.0, imgBlobUrl: null, pageCount: 0, rendering: false };
+    this._pdfJsLoadingPromise = null;
+    this._pdfWorkerBlobUrl = null;
   }
 
   escHtml(str) {
@@ -335,6 +338,10 @@ class AttendanceApp {
 
   handleHardwareBack(capApp) {
     const modalClosers = [
+      ['modal-camera-capture', () => this.closeTaskCameraModal()],
+      ['modal-tally-bill-viewer', () => this.closeTallyBillViewer()],
+      ['modal-wa-share-prompt', () => this.closeWaSharePrompt()],
+      ['modal-add-tally-quote', () => this.closeAddTallyQuoteModal()],
       ['modal-action-confirm', () => this.closeConfirmModal()],
       ['modal-work-sites', () => this.closeWorkSitesModal()],
       ['modal-notifications', () => this.closeNotificationsModal()],
@@ -1301,12 +1308,191 @@ class AttendanceApp {
     }
   }
 
+  async ensurePdfJsLoaded() {
+    if (window.pdfjsLib && window.pdfjsLib.getDocument) {
+      return window.pdfjsLib;
+    }
+    if (this._pdfJsLoadingPromise) {
+      return this._pdfJsLoadingPromise;
+    }
+    this._pdfJsLoadingPromise = (async () => {
+      await new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = `${this.apiBase}/vendor/pdfjs/pdf.min.js`;
+        script.async = true;
+        script.onload = () => resolve();
+        script.onerror = () => reject(new Error('Failed to load PDF viewer script'));
+        document.head.appendChild(script);
+      });
+      if (!window.pdfjsLib || !window.pdfjsLib.getDocument) {
+        throw new Error('PDF viewer library failed to initialize');
+      }
+      if (!this._pdfWorkerBlobUrl) {
+        try {
+          const wRes = await fetch(`${this.apiBase}/vendor/pdfjs/pdf.worker.min.js`);
+          if (wRes.ok) {
+            const wTxt = await wRes.text();
+            this._pdfWorkerBlobUrl = URL.createObjectURL(new Blob([wTxt], { type: 'application/javascript' }));
+          }
+        } catch {}
+      }
+      if (this._pdfWorkerBlobUrl) {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = this._pdfWorkerBlobUrl;
+      }
+      return window.pdfjsLib;
+    })();
+    try {
+      return await this._pdfJsLoadingPromise;
+    } catch (e) {
+      this._pdfJsLoadingPromise = null;
+      throw e;
+    }
+  }
+
   async openTallySourcePdf(sourceRef, btnEl) {
     if (!sourceRef) return;
     const prev = btnEl ? btnEl.innerText : '';
     if (btnEl) {
       btnEl.disabled = true;
-      btnEl.innerText = '⏳ Opening...';
+      btnEl.innerText = '⏳ Loading...';
+    }
+
+    const fileName = String(sourceRef).split(/[\\/]/).pop() || 'Bill Document';
+    const overlay = document.getElementById('modal-tally-bill-viewer');
+    const titleEl = document.getElementById('bill-viewer-title');
+    const metaEl = document.getElementById('bill-viewer-meta');
+    const bodyEl = document.getElementById('bill-viewer-body');
+    const zoomBar = document.getElementById('bill-viewer-zoombar');
+    const zoomLabel = document.getElementById('bill-viewer-zoom-label');
+
+    this.closeTallyBillViewer(true);
+    this._billViewer.sourceRef = sourceRef;
+    this._billViewer.zoom = 1.0;
+
+    if (titleEl) titleEl.innerText = fileName;
+    if (metaEl) metaEl.innerText = 'Fetching document from server...';
+    if (zoomLabel) zoomLabel.innerText = '100%';
+    if (zoomBar) zoomBar.style.display = 'flex';
+    if (bodyEl) bodyEl.innerHTML = '<p style="color: #CBD5E1; text-align: center; padding: 32px 16px;">⏳ Loading bill document...</p>';
+    if (overlay) overlay.style.display = 'flex';
+
+    try {
+      const res = await fetch(`${this.apiBase}/api/admin/tally/source-pdf?path=${encodeURIComponent(sourceRef)}`, {
+        headers: this.getAuthHeaders()
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        throw new Error(d.error || `HTTP ${res.status}`);
+      }
+
+      const contentType = String(res.headers.get('content-type') || '').toLowerCase();
+      if (contentType.startsWith('image/') || /\.(jpg|jpeg|png)$/i.test(fileName)) {
+        const blob = await res.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        this._billViewer.imgBlobUrl = blobUrl;
+        if (zoomBar) zoomBar.style.display = 'none';
+        if (metaEl) metaEl.innerText = `Image • ${Math.max(1, Math.round(blob.size / 1024))} KB`;
+        if (bodyEl) {
+          bodyEl.innerHTML = `<div class="bill-page-card"><img src="${blobUrl}" alt="${this.escHtml(fileName)}" style="width: 100%; height: auto; display: block;"></div>`;
+        }
+        return;
+      }
+
+      const buf = await res.arrayBuffer();
+      const sizeKb = Math.max(1, Math.round(buf.byteLength / 1024));
+      if (metaEl) metaEl.innerText = `Loading PDF engine (${sizeKb} KB)...`;
+      const pdfjsLib = await this.ensurePdfJsLoaded();
+      const bytes = new Uint8Array(buf);
+
+      let pdfDoc = null;
+      try {
+        pdfDoc = await pdfjsLib.getDocument({ data: bytes.slice(), disableWorker: !this._pdfWorkerBlobUrl }).promise;
+      } catch {
+        pdfDoc = await pdfjsLib.getDocument({ data: bytes, disableWorker: true }).promise;
+      }
+      this._billViewer.pdfDoc = pdfDoc;
+      this._billViewer.pageCount = pdfDoc.numPages || 1;
+      if (metaEl) metaEl.innerText = `${this._billViewer.pageCount} page(s) • ${sizeKb} KB`;
+      await this.renderTallyBillPdfPages();
+    } catch (e) {
+      if (metaEl) metaEl.innerText = 'Preview failed';
+      if (bodyEl) {
+        bodyEl.innerHTML = `
+          <div style="background: rgba(127, 29, 29, 0.35); border: 1px solid #FCA5A5; color: #FECACA; border-radius: 10px; padding: 16px; max-width: 340px; text-align: center; margin-top: 24px;">
+            <div style="font-size: 13px; margin-bottom: 10px;">⚠️ Could not render inline preview (${this.escHtml(e?.message || 'Error')}).</div>
+            <button type="button" class="btn-primary" onclick="app.downloadCurrentTallyBill()">⬇️ Download / Open External PDF</button>
+          </div>
+        `;
+      }
+    } finally {
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.innerText = prev || '📄 Bill PDF';
+      }
+    }
+  }
+
+  async renderTallyBillPdfPages() {
+    const pdfDoc = this._billViewer?.pdfDoc;
+    const bodyEl = document.getElementById('bill-viewer-body');
+    if (!pdfDoc || !bodyEl || this._billViewer.rendering) return;
+    this._billViewer.rendering = true;
+    try {
+      const containerW = Math.max(280, (bodyEl.clientWidth || window.innerWidth || 360) - 24);
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const total = pdfDoc.numPages || 1;
+      bodyEl.innerHTML = '';
+
+      for (let pageNum = 1; pageNum <= total; pageNum++) {
+        const page = await pdfDoc.getPage(pageNum);
+        const baseVp = page.getViewport({ scale: 1 });
+        const fitScale = (containerW / Math.max(1, baseVp.width)) * (this._billViewer.zoom || 1.0);
+        const viewport = page.getViewport({ scale: fitScale });
+
+        const card = document.createElement('div');
+        card.className = 'bill-page-card';
+        const label = document.createElement('div');
+        label.className = 'bill-page-label';
+        label.innerText = `Page ${pageNum} of ${total}`;
+
+        const canvas = document.createElement('canvas');
+        canvas.className = 'bill-page-canvas';
+        canvas.width = Math.floor(viewport.width * dpr);
+        canvas.height = Math.floor(viewport.height * dpr);
+        canvas.style.width = `${Math.floor(viewport.width)}px`;
+        canvas.style.height = `${Math.floor(viewport.height)}px`;
+
+        const ctx = canvas.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        card.appendChild(label);
+        card.appendChild(canvas);
+        bodyEl.appendChild(card);
+
+        await page.render({ canvasContext: ctx, viewport }).promise;
+      }
+    } finally {
+      this._billViewer.rendering = false;
+    }
+  }
+
+  zoomTallyBill(delta) {
+    if (!this._billViewer?.pdfDoc || this._billViewer.rendering) return;
+    const next = Math.max(0.75, Math.min(2.5, Math.round(((this._billViewer.zoom || 1.0) + delta) * 100) / 100));
+    if (next === this._billViewer.zoom) return;
+    this._billViewer.zoom = next;
+    const lbl = document.getElementById('bill-viewer-zoom-label');
+    if (lbl) lbl.innerText = `${Math.round(next * 100)}%`;
+    this.renderTallyBillPdfPages();
+  }
+
+  async downloadCurrentTallyBill() {
+    const sourceRef = this._billViewer?.sourceRef;
+    if (!sourceRef) return;
+    const btn = document.getElementById('btn-bill-download');
+    const prev = btn ? btn.innerText : '';
+    if (btn) {
+      btn.disabled = true;
+      btn.innerText = '⏳...';
     }
     try {
       const res = await fetch(`${this.apiBase}/api/admin/tally/source-pdf-ticket`, {
@@ -1320,16 +1506,34 @@ class AttendanceApp {
       }
       const fullUrl = `${this.apiBase}${data.url}`;
       const opened = window.open(fullUrl, '_system') || window.open(fullUrl, '_blank');
-      if (!opened) {
-        window.location.href = fullUrl;
-      }
+      if (!opened) window.location.href = fullUrl;
     } catch (e) {
-      alert(`⚠️ Could not open source bill: ${e?.message || 'File not found'}`);
+      alert(`⚠️ Could not start download: ${e?.message || 'Server error'}`);
     } finally {
-      if (btnEl) {
-        btnEl.disabled = false;
-        btnEl.innerText = prev || '📄 Bill PDF';
+      if (btn) {
+        btn.disabled = false;
+        btn.innerText = prev || '⬇️ Download';
       }
+    }
+  }
+
+  closeTallyBillViewer(keepVisible = false) {
+    if (this._billViewer?.pdfDoc) {
+      try { this._billViewer.pdfDoc.destroy(); } catch {}
+      this._billViewer.pdfDoc = null;
+    }
+    if (this._billViewer?.imgBlobUrl) {
+      try { URL.revokeObjectURL(this._billViewer.imgBlobUrl); } catch {}
+      this._billViewer.imgBlobUrl = null;
+    }
+    this._billViewer.pageCount = 0;
+    this._billViewer.rendering = false;
+    if (!keepVisible) {
+      this._billViewer.sourceRef = '';
+      const overlay = document.getElementById('modal-tally-bill-viewer');
+      const bodyEl = document.getElementById('bill-viewer-body');
+      if (bodyEl) bodyEl.innerHTML = '';
+      if (overlay) overlay.style.display = 'none';
     }
   }
 
