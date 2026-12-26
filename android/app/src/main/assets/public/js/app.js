@@ -1,7 +1,7 @@
 // Smart Attendance Native App Controller v1.1.3 (Stitch Waste Water-Drop Brand Icon)
 
 const APP_VERSION = '1.1.4';
-const APP_WEB_VERSION = '1.1.4.11';
+const APP_WEB_VERSION = '1.1.4.12';
 const NATIVE_VERSION_CODE = 15;
 const LOCAL_RETENTION_DAYS = 61;
 const DURABLE_KEYS = [
@@ -71,6 +71,9 @@ class AttendanceApp {
     this._camTorchOn = false;
     this._camTaskContext = null;
     this._camFrameMode = 'auto';
+    this._camSensorUiDeg = 0;
+    this._camGravity = null;
+    this._pendingWaShare = null;
     this.totalBreakMinutes = 0;
     this.shiftTiming = null;
     this.todaySchedule = null;
@@ -2443,6 +2446,7 @@ class AttendanceApp {
     this.refreshCameraHud();
     if (this._camHudTimer) clearInterval(this._camHudTimer);
     this._camHudTimer = setInterval(() => this.refreshCameraHud(), 1000);
+    this.startCameraSensorListeners();
     await this.startCameraStream();
   }
 
@@ -2540,6 +2544,7 @@ class AttendanceApp {
   }
 
   closeTaskCameraModal() {
+    this.stopCameraSensorListeners();
     this.stopCameraStreamTracks();
     if (this._camHudTimer) {
       clearInterval(this._camHudTimer);
@@ -2552,8 +2557,124 @@ class AttendanceApp {
     this._camTorchOn = false;
     this._camTaskContext = null;
     this._camFrameMode = 'auto';
+    this._camSensorUiDeg = 0;
     const overlay = document.getElementById('modal-camera-capture');
-    if (overlay) overlay.style.display = 'none';
+    if (overlay) {
+      overlay.classList.remove('sensor-rot-0', 'sensor-rot-90', 'sensor-rot--90');
+      overlay.style.display = 'none';
+    }
+  }
+
+  getScreenOrientationAngle() {
+    try {
+      if (window.screen?.orientation && typeof window.screen.orientation.angle === 'number') {
+        return window.screen.orientation.angle;
+      }
+      if (typeof window.orientation === 'number') return window.orientation;
+    } catch {}
+    return 0;
+  }
+
+  startCameraSensorListeners() {
+    this.stopCameraSensorListeners();
+    this._camGravity = null;
+    this._camMotionSeen = false;
+    this._camSensorUiDeg = 0;
+    this.updateCameraSensorUi();
+
+    this._onCamDeviceMotion = ev => {
+      const g = ev?.accelerationIncludingGravity;
+      if (!g || !Number.isFinite(g.x) || !Number.isFinite(g.y)) return;
+      this._camMotionSeen = true;
+      const alpha = 0.28;
+      if (!this._camGravity) {
+        this._camGravity = { x: g.x, y: g.y, z: Number(g.z) || 0 };
+      } else {
+        this._camGravity.x += alpha * (g.x - this._camGravity.x);
+        this._camGravity.y += alpha * (g.y - this._camGravity.y);
+        this._camGravity.z += alpha * ((Number(g.z) || 0) - this._camGravity.z);
+      }
+      this.applyCameraGravityVector(this._camGravity.x, this._camGravity.y, this._camGravity.z);
+    };
+
+    this._onCamDeviceOrientation = ev => {
+      if (this._camMotionSeen) return;
+      if (!Number.isFinite(ev?.beta) || !Number.isFinite(ev?.gamma)) return;
+      const betaRad = (ev.beta * Math.PI) / 180;
+      const gammaRad = (ev.gamma * Math.PI) / 180;
+      const gx = -9.8 * Math.sin(gammaRad);
+      const gy = 9.8 * Math.sin(betaRad) * Math.cos(gammaRad);
+      const gz = 9.8 * Math.cos(betaRad) * Math.cos(gammaRad);
+      this.applyCameraGravityVector(gx, gy, gz);
+    };
+
+    this._onCamScreenOrient = () => this.updateCameraSensorUi();
+
+    window.addEventListener('devicemotion', this._onCamDeviceMotion, { passive: true });
+    window.addEventListener('deviceorientation', this._onCamDeviceOrientation, { passive: true });
+    window.addEventListener('orientationchange', this._onCamScreenOrient, { passive: true });
+    if (window.screen?.orientation?.addEventListener) {
+      window.screen.orientation.addEventListener('change', this._onCamScreenOrient);
+    }
+  }
+
+  stopCameraSensorListeners() {
+    if (this._onCamDeviceMotion) {
+      window.removeEventListener('devicemotion', this._onCamDeviceMotion);
+      this._onCamDeviceMotion = null;
+    }
+    if (this._onCamDeviceOrientation) {
+      window.removeEventListener('deviceorientation', this._onCamDeviceOrientation);
+      this._onCamDeviceOrientation = null;
+    }
+    if (this._onCamScreenOrient) {
+      window.removeEventListener('orientationchange', this._onCamScreenOrient);
+      if (window.screen?.orientation?.removeEventListener) {
+        window.screen.orientation.removeEventListener('change', this._onCamScreenOrient);
+      }
+      this._onCamScreenOrient = null;
+    }
+  }
+
+  applyCameraGravityVector(gx, gy, gz) {
+    const screenAngle = ((this.getScreenOrientationAngle() % 360) + 360) % 360;
+    if (screenAngle === 90 || screenAngle === 270) {
+      if (this._camSensorUiDeg !== 0) {
+        this._camSensorUiDeg = 0;
+        this.updateCameraSensorUi();
+      }
+      return;
+    }
+    if (Math.abs(gz) > 8.2) return;
+
+    const absX = Math.abs(gx);
+    const absY = Math.abs(gy);
+    let next = this._camSensorUiDeg;
+    if (absX > 5.8 && absX > absY * 1.35) {
+      next = gx > 0 ? 90 : -90;
+    } else if (absY > 5.8 && absY > absX * 1.35) {
+      next = 0;
+    }
+    if (next !== this._camSensorUiDeg) {
+      this._camSensorUiDeg = next;
+      this.updateCameraSensorUi();
+    }
+  }
+
+  updateCameraSensorUi() {
+    const overlay = document.getElementById('modal-camera-capture');
+    const btn = document.getElementById('btn-cam-frame');
+    const deg = this._camFrameMode === 'auto' ? (this._camSensorUiDeg || 0) : 0;
+    if (overlay) {
+      overlay.classList.remove('sensor-rot-0', 'sensor-rot-90', 'sensor-rot--90');
+      overlay.classList.add(deg === 90 ? 'sensor-rot-90' : (deg === -90 ? 'sensor-rot--90' : 'sensor-rot-0'));
+    }
+    if (btn && this._camFrameMode === 'auto') {
+      const screenAngle = ((this.getScreenOrientationAngle() % 360) + 360) % 360;
+      const isHoriz = deg !== 0 || screenAngle === 90 || screenAngle === 270;
+      btn.innerText = isHoriz ? '🖼️ Horizontal (Sensor)' : '📱 Vertical (Sensor)';
+      btn.classList.toggle('active', deg !== 0);
+    }
   }
 
   drawTimestampOverlayOnCanvas(ctx, w, h, stamp) {
@@ -2607,9 +2728,15 @@ class AttendanceApp {
       box.classList.add(`frame-${valid}`);
     }
     if (btn) {
-      btn.innerText = valid === 'landscape' ? '🖼️ Horizontal' : (valid === 'portrait' ? '📱 Vertical' : '📐 Auto');
-      btn.classList.toggle('active', valid !== 'auto');
+      if (valid === 'landscape') {
+        btn.innerText = '🖼️ Locked Horizontal';
+        btn.classList.add('active');
+      } else if (valid === 'portrait') {
+        btn.innerText = '📱 Locked Vertical';
+        btn.classList.add('active');
+      }
     }
+    this.updateCameraSensorUi();
   }
 
   cycleCameraFrameMode() {
@@ -2678,11 +2805,24 @@ class AttendanceApp {
         }
       }
 
+      const screenAngle = ((this.getScreenOrientationAngle() % 360) + 360) % 360;
+      const sensorUiDeg = (mode === 'auto' && screenAngle !== 90 && screenAngle !== 270) ? (this._camSensorUiDeg || 0) : 0;
+      const outW = sensorUiDeg !== 0 ? h : w;
+      const outH = sensorUiDeg !== 0 ? w : h;
+
       const canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
+      canvas.width = outW;
+      canvas.height = outH;
       const ctx = canvas.getContext('2d');
-      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, w, h);
+      if (sensorUiDeg !== 0) {
+        ctx.save();
+        ctx.translate(outW / 2, outH / 2);
+        ctx.rotate((-sensorUiDeg * Math.PI) / 180);
+        ctx.drawImage(video, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
+        ctx.restore();
+      } else {
+        ctx.drawImage(video, sx, sy, sw, sh, 0, 0, w, h);
+      }
 
       const now = new Date();
       const istStamp = this.formatIstStampParts(now);
@@ -2694,7 +2834,7 @@ class AttendanceApp {
         ? `GPS: ${coords.lat.toFixed(6)}, ${coords.lng.toFixed(6)}${accStr}`
         : 'GPS: Signal unavailable at capture';
 
-      this.drawTimestampOverlayOnCanvas(ctx, w, h, {
+      this.drawTimestampOverlayOnCanvas(ctx, outW, outH, {
         siteLine: `${siteLabel} • ${ctxInfo.task?.title || 'Task Proof'}`,
         timeLine: `${istStamp} • ${ctxInfo.employeeName}`,
         gpsLine,
@@ -2715,7 +2855,7 @@ class AttendanceApp {
         siteId: ctxInfo.siteInfo?.id || 'SW_Office',
         siteName: siteLabel,
         source: 'in_app_camera',
-        orientation: w >= h ? 'horizontal' : 'vertical'
+        orientation: outW >= outH ? 'horizontal' : 'vertical'
       };
 
       const prevImg = document.getElementById('emp-upd-photo-preview');
@@ -2867,6 +3007,17 @@ class AttendanceApp {
     }
 
     const hasPhoto = Boolean(payload.imageBase64);
+    const uploadedPhotoShare = hasPhoto ? {
+      imageBase64: payload.imageBase64,
+      siteName: payload.captureMeta?.siteName || (this.resolveTaskSiteInfo(task)?.name || 'Work Site'),
+      taskTitle: task?.title || 'Task Photo',
+      employeeName: this.currentEmployee?.name || 'Staff',
+      istStamp: this.formatIstStampParts(new Date(payload.captureMeta?.capturedAt || Date.now())),
+      gpsLine: Number.isFinite(payload.captureMeta?.lat) && Number.isFinite(payload.captureMeta?.lng)
+        ? `🌐 GPS: ${payload.captureMeta.lat.toFixed(6)}, ${payload.captureMeta.lng.toFixed(6)}`
+        : '',
+      note
+    } : null;
     const timeoutMs = hasPhoto ? 35000 : 10000;
     btn.disabled = true;
     btn.innerText = hasPhoto ? '📤 Uploading 0%...' : '💾 Saving...';
@@ -2900,6 +3051,9 @@ class AttendanceApp {
         this.resetTaskUploadProgress();
         this.closeEmployeeTaskModal();
         await this.loadMyTasks();
+        if (uploadedPhotoShare) {
+          this.openWaSharePrompt(uploadedPhotoShare);
+        }
       } else {
         this.resetTaskUploadProgress();
         errBox.innerText = data.error || 'Could not update task.';
@@ -2920,10 +3074,115 @@ class AttendanceApp {
       this.renderEmployeeTasksList();
       this.updateSyncBanner();
       this.closeEmployeeTaskModal();
-      alert('📴 Server offline: Task update saved on phone and will auto-sync when connection returns.');
+      if (uploadedPhotoShare) {
+        this.openWaSharePrompt(uploadedPhotoShare);
+      } else {
+        alert('📴 Server offline: Task update saved on phone and will auto-sync when connection returns.');
+      }
     } finally {
       btn.disabled = false;
       btn.innerText = '💾 Save Task Update';
+    }
+  }
+
+  openWaSharePrompt(shareInfo) {
+    if (!shareInfo?.imageBase64) return;
+    const captionLines = [
+      `📍 *${shareInfo.siteName}*`,
+      `📋 *${shareInfo.taskTitle}*`,
+      `👤 ${shareInfo.employeeName}`,
+      `🕒 ${shareInfo.istStamp}`
+    ];
+    if (shareInfo.gpsLine) captionLines.push(shareInfo.gpsLine);
+    if (shareInfo.note) captionLines.push(`📝 ${shareInfo.note}`);
+    const caption = captionLines.join('\n');
+    const cleanName = `${shareInfo.siteName}_${shareInfo.taskTitle}`
+      .replace(/[^A-Za-z0-9_-]+/g, '_')
+      .replace(/_+/g, '_')
+      .slice(0, 48);
+    this._pendingWaShare = {
+      imageBase64: shareInfo.imageBase64,
+      caption,
+      fileName: `${cleanName || 'task_photo'}.jpg`
+    };
+    const imgEl = document.getElementById('wa-share-preview-img');
+    const capEl = document.getElementById('wa-share-caption-box');
+    const noteEl = document.getElementById('wa-share-status-note');
+    if (imgEl) imgEl.src = shareInfo.imageBase64;
+    if (capEl) capEl.innerText = caption;
+    if (noteEl) {
+      noteEl.style.display = 'none';
+      noteEl.innerText = '';
+    }
+    const modal = document.getElementById('modal-wa-share-prompt');
+    if (modal) modal.style.display = 'flex';
+  }
+
+  closeWaSharePrompt() {
+    this._pendingWaShare = null;
+    const imgEl = document.getElementById('wa-share-preview-img');
+    if (imgEl) imgEl.removeAttribute('src');
+    const modal = document.getElementById('modal-wa-share-prompt');
+    if (modal) modal.style.display = 'none';
+  }
+
+  async shareLastPhotoToWhatsApp() {
+    const item = this._pendingWaShare;
+    if (!item?.imageBase64) {
+      this.closeWaSharePrompt();
+      return;
+    }
+    const noteEl = document.getElementById('wa-share-status-note');
+    const btn = document.getElementById('btn-wa-share-open');
+    if (btn) btn.disabled = true;
+
+    try {
+      const branding = window.Capacitor?.Plugins?.AppBranding;
+      if (branding && typeof branding.shareImageToWhatsApp === 'function') {
+        try {
+          await branding.shareImageToWhatsApp({
+            imageBase64: item.imageBase64,
+            caption: item.caption,
+            fileName: item.fileName
+          });
+          this.closeWaSharePrompt();
+          return;
+        } catch (nativeErr) {
+          this.logDiag('warn', 'WA_NATIVE_SHARE', nativeErr?.message || 'Native WhatsApp share unavailable');
+        }
+      }
+
+      try {
+        const res = await fetch(item.imageBase64);
+        const blob = await res.blob();
+        const file = new File([blob], item.fileName, { type: 'image/jpeg' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], text: item.caption, title: item.fileName });
+          this.closeWaSharePrompt();
+          return;
+        }
+      } catch (webShareErr) {
+        if (webShareErr?.name === 'AbortError') return;
+      }
+
+      try { await navigator.clipboard?.writeText(item.caption); } catch {}
+      try {
+        const a = document.createElement('a');
+        a.href = item.imageBase64;
+        a.download = item.fileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      } catch {}
+
+      const waUrl = `https://wa.me/?text=${encodeURIComponent(item.caption)}`;
+      window.open(waUrl, '_blank') || (window.location.href = waUrl);
+      if (noteEl) {
+        noteEl.innerText = 'WhatsApp opened & photo saved to device Downloads. Attach the downloaded photo (or install v1.1.5 APK for 1-tap auto-attach).';
+        noteEl.style.display = 'block';
+      }
+    } finally {
+      if (btn) btn.disabled = false;
     }
   }
 

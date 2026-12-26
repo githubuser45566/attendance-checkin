@@ -1168,9 +1168,9 @@
           <div id="cam-topbar-task" class="camera-topbar-task">Live Task Proof Camera</div>
         </div>
         <div class="camera-topbar-actions">
-          <button type="button" id="btn-cam-frame" class="camera-pill-btn" onclick="app.cycleCameraFrameMode()" title="Switch Vertical / Horizontal frame">📐 Auto</button>
+          <button type="button" id="btn-cam-frame" class="camera-pill-btn" onclick="app.cycleCameraFrameMode()" title="Auto sensor rotation or lock Horizontal/Vertical">📐 Sensor: Auto</button>
           <button type="button" id="btn-cam-torch" class="camera-pill-btn" onclick="app.toggleCameraTorch()" style="display: none;">🔦 Flash</button>
-          <button type="button" class="camera-pill-btn" onclick="app.closeTaskCameraModal()">✕ Close</button>
+          <button type="button" id="btn-cam-close" class="camera-pill-btn" onclick="app.closeTaskCameraModal()">✕ Close</button>
         </div>
       </div>
 
@@ -1195,6 +1195,26 @@
         <button type="button" id="btn-cam-shutter" class="camera-shutter-btn" onclick="app.captureTimestampedPhoto()" disabled aria-label="Capture timestamped photo">
           <span class="camera-shutter-inner"></span>
         </button>
+      </div>
+    </div>
+
+    <!-- 21. POST-UPLOAD WHATSAPP GROUP SHARE PROMPT MODAL -->
+    <div id="modal-wa-share-prompt" class="modal-overlay" style="display: none; z-index: 10090;">
+      <div class="modal-sheet" style="text-align: left;">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <h3 style="margin: 0; font-size: 17px;">💬 Send Photo to WhatsApp Group?</h3>
+          <button type="button" onclick="app.closeWaSharePrompt()" style="background: none; border: none; font-size: 20px; cursor: pointer;">✕</button>
+        </div>
+        <p class="subtext" style="margin: 0;">Photo saved on server. Open WhatsApp to choose your site group and send it.</p>
+        <img id="wa-share-preview-img" class="task-photo-thumb" alt="Uploaded task photo" style="margin-top: 2px;">
+        <div id="wa-share-caption-box" class="camera-meta-note" style="white-space: pre-wrap; max-height: 110px; overflow-y: auto;"></div>
+        <div id="wa-share-status-note" class="error-box" style="display: none; background: #EFF6FF; border-color: #BFDBFE; color: #1E40AF;"></div>
+        <div class="modal-actions" style="margin-top: 4px;">
+          <button type="button" id="btn-wa-share-open" class="btn-primary" style="background: #16A34A;" onclick="app.shareLastPhotoToWhatsApp()">
+            💬 Open WhatsApp &amp; Choose Group
+          </button>
+          <button type="button" class="modal-btn btn-cancel" onclick="app.closeWaSharePrompt()">Done (Skip)</button>
+        </div>
       </div>
     </div>
 

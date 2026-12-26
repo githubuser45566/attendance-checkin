@@ -1703,6 +1703,43 @@ input, textarea, select {
   display: block;
 }
 
+/* Sensor-Driven Rotation (works even when Android Auto-Rotate is OFF) */
+.camera-pill-btn, .camera-shutter-btn, .camera-hud-overlay {
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.15s ease;
+}
+
+.camera-modal-overlay.sensor-rot-90 .camera-pill-btn,
+.camera-modal-overlay.sensor-rot-90 .camera-shutter-btn {
+  transform: rotate(90deg);
+}
+
+.camera-modal-overlay.sensor-rot--90 .camera-pill-btn,
+.camera-modal-overlay.sensor-rot--90 .camera-shutter-btn {
+  transform: rotate(-90deg);
+}
+
+.camera-modal-overlay.sensor-rot-90 .camera-hud-overlay {
+  top: 12px;
+  left: 0;
+  right: auto;
+  bottom: auto;
+  width: min(440px, 60vh);
+  transform-origin: top left;
+  transform: rotate(90deg) translateY(-100%);
+  border-radius: 0 0 10px 0;
+}
+
+.camera-modal-overlay.sensor-rot--90 .camera-hud-overlay {
+  top: 12px;
+  right: 0;
+  left: auto;
+  bottom: auto;
+  width: min(440px, 60vh);
+  transform-origin: top right;
+  transform: rotate(-90deg) translateY(-100%);
+  border-radius: 0 0 0 10px;
+}
+
 /* Horizontal (Landscape) Phone Camera Layout */
 @media (orientation: landscape) {
   .camera-modal-overlay {

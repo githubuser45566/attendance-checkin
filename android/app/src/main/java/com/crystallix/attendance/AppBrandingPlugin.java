@@ -1,15 +1,22 @@
 package com.crystallix.attendance;
 
+import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.util.Base64;
 import android.util.Log;
+import androidx.core.content.FileProvider;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.File;
+import java.io.FileOutputStream;
 
 @CapacitorPlugin(name = "AppBranding")
 public class AppBrandingPlugin extends Plugin {
@@ -101,6 +108,74 @@ public class AppBrandingPlugin extends Plugin {
             ret.put("changed", false);
             ret.put("error", err.getMessage());
             call.resolve(ret);
+        }
+    }
+
+    @PluginMethod
+    public void shareImageToWhatsApp(PluginCall call) {
+        String imageBase64 = call.getString("imageBase64", "");
+        String caption = call.getString("caption", "");
+        String rawName = call.getString("fileName", "task-photo.jpg");
+        if (imageBase64 == null || imageBase64.isEmpty()) {
+            call.reject("Missing image data");
+            return;
+        }
+        try {
+            String cleanB64 = imageBase64;
+            int commaIdx = cleanB64.indexOf(',');
+            if (commaIdx >= 0) {
+                cleanB64 = cleanB64.substring(commaIdx + 1);
+            }
+            byte[] bytes = Base64.decode(cleanB64, Base64.DEFAULT);
+            if (bytes == null || bytes.length == 0) {
+                call.reject("Decoded image is empty");
+                return;
+            }
+
+            Context ctx = getContext();
+            String safeName = rawName.replaceAll("[^A-Za-z0-9._-]", "_");
+            if (!safeName.endsWith(".jpg") && !safeName.endsWith(".jpeg") && !safeName.endsWith(".png")) {
+                safeName = safeName + ".jpg";
+            }
+            File outFile = new File(ctx.getCacheDir(), safeName);
+            try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                fos.write(bytes);
+                fos.flush();
+            }
+
+            Uri uri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider", outFile);
+            Intent sendIntent = new Intent(Intent.ACTION_SEND);
+            sendIntent.setType("image/jpeg");
+            sendIntent.putExtra(Intent.EXTRA_STREAM, uri);
+            if (caption != null && !caption.isEmpty()) {
+                sendIntent.putExtra(Intent.EXTRA_TEXT, caption);
+            }
+            sendIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+
+            boolean launched = false;
+            String[] waPackages = new String[] { "com.whatsapp", "com.whatsapp.w4b" };
+            for (String pkg : waPackages) {
+                try {
+                    Intent waIntent = new Intent(sendIntent);
+                    waIntent.setPackage(pkg);
+                    ctx.startActivity(waIntent);
+                    launched = true;
+                    break;
+                } catch (ActivityNotFoundException ignored) {}
+            }
+
+            if (!launched) {
+                Intent chooser = Intent.createChooser(sendIntent, "Send Task Photo to WhatsApp Group");
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(chooser);
+            }
+
+            JSObject ret = new JSObject();
+            ret.put("shared", true);
+            call.resolve(ret);
+        } catch (Exception err) {
+            Log.w(TAG, "Failed to share image to WhatsApp: " + err.getMessage());
+            call.reject("Share failed: " + err.getMessage());
         }
     }
 }
