@@ -1182,6 +1182,23 @@ input, textarea, select {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 }
 
+.seg-tabs-scroll {
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.seg-tabs-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.seg-tabs-scroll .seg-tab {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: 9px 11px;
+}
+
 /* Larger Employee Navigation Tabs (Attendance, Shifts, My Tasks) */
 #emp-tabs {
   padding: 6px;
@@ -1943,6 +1960,111 @@ input, textarea, select {
     width: 64px;
     height: 64px;
   }
+}
+
+/* Tally Price Comparison & Rate History Cards */
+.tally-kpi-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.tally-kpi-box {
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  text-align: left;
+}
+
+.tally-kpi-label {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--text-muted);
+}
+
+.tally-kpi-val {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--text);
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tally-kpi-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tally-rate-card {
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  animation: cardEnter 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.tally-rate-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.tally-rate-price {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--primary);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.tally-offer-row {
+  border-top: 1px dashed var(--border);
+  padding-top: 8px;
+  margin-top: 4px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.rank-pill {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #E2E8F0;
+  color: #334155;
+}
+
+.rank-pill.l1 {
+  background: #D1FAE5;
+  color: #065F46;
+}
+
+.rank-pill.l2 {
+  background: #FEF3C7;
+  color: #92400E;
+}
+
+html[data-appearance="dark"] .tally-kpi-box,
+html[data-appearance="amoled"] .tally-kpi-box,
+html[data-appearance="dark"] .tally-rate-card,
+html[data-appearance="amoled"] .tally-rate-card {
+  background: var(--card-bg);
+  border-color: var(--border);
+  color: var(--text);
 }
 
 @media (prefers-reduced-motion: reduce) {

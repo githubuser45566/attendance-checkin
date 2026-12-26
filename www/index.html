@@ -165,7 +165,7 @@
       </div>
 
       <!-- Admin Segmented Tabs -->
-      <div class="seg-tabs" id="admin-tabs">
+      <div class="seg-tabs seg-tabs-scroll" id="admin-tabs">
         <button type="button" class="seg-tab active" id="admin-tab-btn-roster" onclick="app.switchAdminTab('roster')">
           👥 Roster
         </button>
@@ -181,16 +181,22 @@
         <button type="button" class="seg-tab" id="admin-tab-btn-muster" onclick="app.switchAdminTab('muster')">
           📊 Muster
         </button>
+        <button type="button" class="seg-tab" id="admin-tab-btn-rates" onclick="app.switchAdminTab('rates')">
+          💰 Rates
+        </button>
       </div>
 
       <!-- Admin Tab 1: Roster & Shifts -->
       <div id="admin-tab-roster" style="display: flex; flex-direction: column; gap: 12px;">
-        <div class="admin-actions-bar">
+        <div class="admin-actions-bar" style="flex-wrap: wrap;">
           <button type="button" class="btn-primary" onclick="app.openAddEmployeeModal()" style="flex: 1; padding: 11px; font-size: 13px; background: #2563EB; border-radius: 10px;">
             ➕ Add Employee
           </button>
           <button type="button" class="btn-primary" onclick="app.openAssignTaskModal('')" style="flex: 1; padding: 11px; font-size: 13px; background: #059669; border-radius: 10px;">
             📋 Assign Task
+          </button>
+          <button type="button" class="btn-secondary" onclick="app.switchAdminTab('rates')" style="padding: 11px 12px; font-size: 13px; background: #FEF3C7; border: 1px solid #FDE68A; color: #92400E; border-radius: 10px; font-weight: 700;">
+            💰 Rates
           </button>
           <button type="button" class="btn-secondary" onclick="app.switchToEmployeePunchView()" style="padding: 11px 12px; font-size: 13px; background: #FFFFFF; border: 1px solid var(--border); color: var(--text); border-radius: 10px; font-weight: 600;">
             👁️ Punch
@@ -379,6 +385,51 @@
           <div id="admin-history-summary" class="task-chips" style="margin-bottom: 10px;"></div>
           <div id="admin-history-list">
             <p style="text-align: center; color: var(--text-muted); font-size: 13px; padding: 12px 0;">Loading shift history...</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Admin Tab 5: Tally Companion Purchase Rates & Comparison -->
+      <div id="admin-tab-rates" style="display: none; flex-direction: column; gap: 12px;">
+        <div class="card" style="padding: 14px; display: flex; flex-direction: column; gap: 10px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+            <strong style="font-size: 14px;">💰 Purchase Prices &amp; Vendor Rates</strong>
+            <button type="button" class="btn-primary" onclick="app.openAddTallyQuoteModal()" style="width: auto; padding: 7px 12px; font-size: 12px; border-radius: 8px;">
+              + Add Quote
+            </button>
+          </div>
+
+          <div style="display: flex; gap: 6px; align-items: center;">
+            <input type="search" id="tally-rate-search" class="form-input" placeholder="🔍 Search item, vendor, HSN (e.g. resin, sand, upvc)..." oninput="app.onTallySearchInput()" style="flex: 1; padding: 9px 12px; font-size: 13px; height: 40px;">
+            <button type="button" class="btn-admin-action" onclick="app.clearTallySearch()" style="height: 40px; padding: 0 10px;" title="Clear Search">✕</button>
+            <button type="button" class="btn-admin-action" onclick="app.loadTallyRatesView()" style="height: 40px; padding: 0 10px;" title="Refresh">🔄</button>
+          </div>
+
+          <div class="filter-pills" id="tally-rates-subtabs" style="margin-bottom: 0;">
+            <button type="button" class="filter-pill active" id="tally-sub-btn-history" onclick="app.switchTallyRatesSubtab('history')">📜 Previous Prices</button>
+            <button type="button" class="filter-pill" id="tally-sub-btn-compare" onclick="app.switchTallyRatesSubtab('compare')">⚖️ L1 / L2 / L3 Compare</button>
+          </div>
+        </div>
+
+        <div id="tally-rates-error" class="error-box" style="display: none; margin-top: 0;"></div>
+
+        <div id="tally-rates-history-panel" style="display: flex; flex-direction: column; gap: 10px;">
+          <div id="tally-history-summary"></div>
+          <div id="tally-history-list">
+            <p style="text-align: center; color: var(--text-muted); font-size: 13px; padding: 16px 0;">Loading purchase rate history...</p>
+          </div>
+        </div>
+
+        <div id="tally-rates-compare-panel" style="display: none; flex-direction: column; gap: 10px;">
+          <div class="card" style="padding: 10px 12px; display: flex; justify-content: space-between; align-items: center;">
+            <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer;">
+              <input type="checkbox" id="tally-compare-multi-only" onchange="app.renderTallyCompareList()">
+              Multi-vendor items only (2+ offers)
+            </label>
+            <span id="tally-compare-count" style="font-size: 11px; color: var(--text-muted);">--</span>
+          </div>
+          <div id="tally-compare-list">
+            <p style="text-align: center; color: var(--text-muted); font-size: 13px; padding: 16px 0;">Loading vendor comparison...</p>
           </div>
         </div>
       </div>
@@ -1195,6 +1246,70 @@
         <button type="button" id="btn-cam-shutter" class="camera-shutter-btn" onclick="app.captureTimestampedPhoto()" disabled aria-label="Capture timestamped photo">
           <span class="camera-shutter-inner"></span>
         </button>
+      </div>
+    </div>
+
+    <!-- 22. ADD VENDOR QUOTE MODAL (TALLY COMPANION) -->
+    <div id="modal-add-tally-quote" class="modal-overlay" style="display: none; z-index: 10050;">
+      <div class="modal-sheet" style="text-align: left; max-height: 86vh; overflow-y: auto;">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <h3 style="margin: 0; font-size: 17px;">💬 Add Vendor Quote</h3>
+          <button type="button" onclick="app.closeAddTallyQuoteModal()" style="background: none; border: none; font-size: 20px; cursor: pointer;">✕</button>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 4px;">
+          <div>
+            <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 3px;">Item Name *:</label>
+            <input type="text" id="tq-item" class="form-input" placeholder="e.g. FRP Vessel 16x65 / Cation Resin">
+          </div>
+          <div>
+            <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 3px;">Vendor Name *:</label>
+            <input type="text" id="tq-vendor" class="form-input" placeholder="e.g. ABC Polymers Pvt Ltd">
+          </div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+            <div>
+              <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 3px;">Rate (₹) *:</label>
+              <input type="number" id="tq-rate" class="form-input" step="0.01" min="0" placeholder="0.00">
+            </div>
+            <div>
+              <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 3px;">Unit:</label>
+              <input type="text" id="tq-unit" class="form-input" value="PCS" placeholder="PCS / LTR / KG">
+            </div>
+          </div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+            <div>
+              <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 3px;">Qty:</label>
+              <input type="number" id="tq-qty" class="form-input" step="0.01" min="0.01" value="1">
+            </div>
+            <div>
+              <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 3px;">Disc %:</label>
+              <input type="number" id="tq-disc" class="form-input" step="0.1" min="0" max="100" value="0">
+            </div>
+          </div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+            <div>
+              <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 3px;">GST %:</label>
+              <input type="number" id="tq-gst" class="form-input" step="0.1" min="0" value="18">
+            </div>
+            <div>
+              <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 3px;">Freight (₹ total):</label>
+              <input type="number" id="tq-freight" class="form-input" step="0.01" min="0" value="0">
+            </div>
+          </div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+            <div>
+              <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 3px;">RFQ Ref:</label>
+              <input type="text" id="tq-rfq" class="form-input" value="RFQ">
+            </div>
+            <div>
+              <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 3px;">Notes:</label>
+              <input type="text" id="tq-notes" class="form-input" placeholder="Optional brand/terms">
+            </div>
+          </div>
+          <div id="tq-error" class="error-box" style="display: none;"></div>
+          <button type="button" id="btn-tq-save" class="btn-primary" onclick="app.submitTallyQuote()">
+            💾 Save Vendor Quote
+          </button>
+        </div>
       </div>
     </div>
 

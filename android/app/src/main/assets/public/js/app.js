@@ -1,7 +1,7 @@
 // Smart Attendance Native App Controller v1.1.3 (Stitch Waste Water-Drop Brand Icon)
 
 const APP_VERSION = '1.1.4';
-const APP_WEB_VERSION = '1.1.4.14';
+const APP_WEB_VERSION = '1.1.4.15';
 const NATIVE_VERSION_CODE = 15;
 const LOCAL_RETENTION_DAYS = 61;
 const DURABLE_KEYS = [
@@ -91,6 +91,9 @@ class AttendanceApp {
     this._pushListenersAttached = false;
     this._pushToastTimer = null;
     this._lastToastData = null;
+    this.tallyRatesSubtab = 'history';
+    this._tallyCompareCache = [];
+    this._tallySearchTimer = null;
   }
 
   escHtml(str) {
@@ -976,11 +979,12 @@ class AttendanceApp {
     this.loadAdminDashboardRoster();
     this.loadAdminTasks();
     if (this.adminTab === 'muster') this.loadAdminMuster();
+    if (this.adminTab === 'rates') this.loadTallyRatesView();
   }
 
   switchAdminTab(tab) {
     this.adminTab = tab;
-    for (const key of ['roster', 'shifts', 'tasks', 'schedules', 'muster']) {
+    for (const key of ['roster', 'shifts', 'tasks', 'schedules', 'muster', 'rates']) {
       const panel = document.getElementById(`admin-tab-${key}`);
       const btn = document.getElementById(`admin-tab-btn-${key}`);
       if (panel) panel.style.display = key === tab ? 'flex' : 'none';
@@ -995,6 +999,341 @@ class AttendanceApp {
       this.loadAdminTasks();
     } else if (tab === 'muster') {
       this.loadAdminMuster();
+    } else if (tab === 'rates') {
+      this.loadTallyRatesView();
+    }
+  }
+
+  fmtInr(val) {
+    const num = Number(val);
+    if (!Number.isFinite(num)) return '₹0.00';
+    return '₹' + num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  switchTallyRatesSubtab(sub) {
+    this.tallyRatesSubtab = sub === 'compare' ? 'compare' : 'history';
+    const histPanel = document.getElementById('tally-rates-history-panel');
+    const cmpPanel = document.getElementById('tally-rates-compare-panel');
+    const histBtn = document.getElementById('tally-sub-btn-history');
+    const cmpBtn = document.getElementById('tally-sub-btn-compare');
+    if (histPanel) histPanel.style.display = this.tallyRatesSubtab === 'history' ? 'flex' : 'none';
+    if (cmpPanel) cmpPanel.style.display = this.tallyRatesSubtab === 'compare' ? 'flex' : 'none';
+    if (histBtn) histBtn.classList.toggle('active', this.tallyRatesSubtab === 'history');
+    if (cmpBtn) cmpBtn.classList.toggle('active', this.tallyRatesSubtab === 'compare');
+    this.loadTallyRatesView();
+  }
+
+  onTallySearchInput() {
+    if (this._tallySearchTimer) clearTimeout(this._tallySearchTimer);
+    this._tallySearchTimer = setTimeout(() => {
+      this.loadTallyRatesView();
+    }, 300);
+  }
+
+  clearTallySearch() {
+    const inp = document.getElementById('tally-rate-search');
+    if (inp) inp.value = '';
+    this.loadTallyRatesView();
+  }
+
+  compareItemRates(itemName) {
+    const inp = document.getElementById('tally-rate-search');
+    if (inp) inp.value = itemName || '';
+    this.switchTallyRatesSubtab('compare');
+  }
+
+  async loadTallyRatesView() {
+    if (!this.isCurrentUserAdmin()) return;
+    const errEl = document.getElementById('tally-rates-error');
+    if (errEl) errEl.style.display = 'none';
+    const q = (document.getElementById('tally-rate-search')?.value || '').trim();
+
+    if (this.tallyRatesSubtab === 'compare') {
+      const listEl = document.getElementById('tally-compare-list');
+      if (listEl) listEl.innerHTML = '<p style="text-align: center; color: var(--text-muted); font-size: 13px; padding: 14px 0;">Loading L1/L2/L3 comparison...</p>';
+      try {
+        const res = await fetch(`${this.apiBase}/api/admin/tally/rate-compare?q=${encodeURIComponent(q)}`, {
+          headers: this.getAuthHeaders()
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        this._tallyCompareCache = Array.isArray(data.comparisons) ? data.comparisons : [];
+        this.renderTallyCompareList();
+      } catch (e) {
+        if (errEl) {
+          errEl.innerText = `⚠️ Could not load vendor comparison: ${e?.message || 'Server error'}`;
+          errEl.style.display = 'block';
+        }
+        if (listEl) listEl.innerHTML = '';
+      }
+      return;
+    }
+
+    const sumEl = document.getElementById('tally-history-summary');
+    const histEl = document.getElementById('tally-history-list');
+    if (histEl) histEl.innerHTML = '<p style="text-align: center; color: var(--text-muted); font-size: 13px; padding: 14px 0;">Loading previous purchase rates...</p>';
+    try {
+      const res = await fetch(`${this.apiBase}/api/admin/tally/rate-history?q=${encodeURIComponent(q)}&limit=80`, {
+        headers: this.getAuthHeaders()
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      this.renderTallyHistory(data);
+    } catch (e) {
+      if (errEl) {
+        errEl.innerText = `⚠️ Could not load rate history: ${e?.message || 'Server error'}`;
+        errEl.style.display = 'block';
+      }
+      if (sumEl) sumEl.innerHTML = '';
+      if (histEl) histEl.innerHTML = '';
+    }
+  }
+
+  renderTallyHistory(data) {
+    const sumEl = document.getElementById('tally-history-summary');
+    const histEl = document.getElementById('tally-history-list');
+    const s = data?.summary;
+    const records = Array.isArray(data?.records) ? data.records : [];
+
+    if (sumEl) {
+      if (s) {
+        sumEl.innerHTML = `
+          <div class="tally-kpi-grid">
+            <div class="tally-kpi-box">
+              <div class="tally-kpi-label">Last Purchase Rate</div>
+              <div class="tally-kpi-val">${this.fmtInr(s.last_rate)}</div>
+              <div class="tally-kpi-sub">${this.escHtml(s.last_vendor)} (${this.escHtml(s.last_date)})</div>
+            </div>
+            <div class="tally-kpi-box">
+              <div class="tally-kpi-label">Lowest Rate Seen</div>
+              <div class="tally-kpi-val" style="color: #059669;">${this.fmtInr(s.min_rate)}</div>
+              <div class="tally-kpi-sub">${this.escHtml(s.min_vendor)}</div>
+            </div>
+            <div class="tally-kpi-box">
+              <div class="tally-kpi-label">Average / Highest</div>
+              <div class="tally-kpi-val">${this.fmtInr(s.avg_rate)}</div>
+              <div class="tally-kpi-sub">Max: ${this.fmtInr(s.max_rate)}</div>
+            </div>
+            <div class="tally-kpi-box">
+              <div class="tally-kpi-label">Matched Lines</div>
+              <div class="tally-kpi-val">${Number(s.count || records.length)}</div>
+              <div class="tally-kpi-sub">Past Tally / Bill entries</div>
+            </div>
+          </div>
+        `;
+      } else {
+        sumEl.innerHTML = '';
+      }
+    }
+
+    if (!histEl) return;
+    if (!records.length) {
+      histEl.innerHTML = '<p style="text-align: center; color: var(--text-muted); font-size: 13px; padding: 16px 0;">No purchase bill rates matched your search.</p>';
+      return;
+    }
+
+    histEl.innerHTML = records.map(r => `
+      <div class="tally-rate-card">
+        <div class="tally-rate-head">
+          <div style="min-width: 0; flex: 1;">
+            <div style="font-size: 14px; font-weight: 800; color: var(--text);">${this.escHtml(r.canonical_name)}</div>
+            ${r.raw_description && r.raw_description !== r.canonical_name ? `<div style="font-size: 11px; color: var(--text-muted); margin-top: 1px;">${this.escHtml(r.raw_description)}</div>` : ''}
+          </div>
+          <div style="text-align: right;">
+            <div class="tally-rate-price">${this.fmtInr(r.net_rate)} <span style="font-size: 11px; font-weight: 600; color: var(--text-muted);">/ ${this.escHtml(r.unit || 'PCS')}</span></div>
+            <div style="font-size: 11px; color: var(--text-muted);">Incl. GST (${r.gst_pct}%): <strong>${this.fmtInr(r.rate_incl_gst)}</strong></div>
+          </div>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 6px; font-size: 11.5px; color: var(--text-muted);">
+          <span>🏢 <strong>${this.escHtml(r.vendor_name)}</strong></span>
+          <span>• 📅 ${this.escHtml(r.voucher_date)}</span>
+          ${r.invoice_no ? `<span>• 🧾 ${this.escHtml(r.invoice_no)}</span>` : ''}
+          <span>• 📦 Qty: ${Number(r.qty || 0)} ${this.escHtml(r.unit || '')}</span>
+          ${r.hsn ? `<span>• HSN: ${this.escHtml(r.hsn)}</span>` : ''}
+          ${r.disc_pct ? `<span>• Disc: ${r.disc_pct}%</span>` : ''}
+        </div>
+        <div class="admin-card-actions" style="margin-top: 2px;">
+          <button type="button" class="btn-admin-action" onclick="app.compareItemRates(${JSON.stringify(r.canonical_name || '')})">⚖️ Compare Vendors</button>
+          <button type="button" class="btn-admin-action" onclick="app.openAddTallyQuoteModal(${JSON.stringify(r.canonical_name || '')})">+ Quote</button>
+          ${r.source_ref ? `<button type="button" class="btn-admin-action" onclick="app.openTallySourcePdf(${JSON.stringify(r.source_ref)}, this)">📄 Bill PDF</button>` : ''}
+        </div>
+      </div>
+    `).join('');
+  }
+
+  renderTallyCompareList() {
+    const listEl = document.getElementById('tally-compare-list');
+    const countEl = document.getElementById('tally-compare-count');
+    const multiOnly = Boolean(document.getElementById('tally-compare-multi-only')?.checked);
+    let comps = Array.isArray(this._tallyCompareCache) ? this._tallyCompareCache : [];
+    if (multiOnly) comps = comps.filter(c => c.vendor_count > 1);
+    if (countEl) countEl.innerText = `${comps.length} item(s)`;
+    if (!listEl) return;
+
+    if (!comps.length) {
+      listEl.innerHTML = '<p style="text-align: center; color: var(--text-muted); font-size: 13px; padding: 16px 0;">No comparison items matched. Try clearing filters or adding a quote.</p>';
+      return;
+    }
+
+    listEl.innerHTML = comps.slice(0, 60).map(c => `
+      <div class="tally-rate-card">
+        <div class="tally-rate-head">
+          <div>
+            <div style="font-size: 14px; font-weight: 800;">${this.escHtml(c.item_name)}</div>
+            <div class="task-chips" style="margin-top: 4px;">
+              <span class="chip sched">${Number(c.vendor_count)} offer(s)</span>
+              <span class="chip status-completed">L1: ${this.fmtInr(c.l1_rate)}</span>
+              ${c.spread_pct > 0 ? `<span class="chip req">Spread: +${c.spread_pct}%</span>` : ''}
+            </div>
+          </div>
+          <button type="button" class="btn-admin-action" onclick="app.openAddTallyQuoteModal(${JSON.stringify(c.item_name || '')})">+ Quote</button>
+        </div>
+        ${(c.offers || []).map(o => `
+          <div class="tally-offer-row">
+            <div style="min-width: 0; flex: 1;">
+              <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                <span class="rank-pill ${o.rank === 'L1' ? 'l1' : 'l2'}">${this.escHtml(o.rank)}</span>
+                <strong style="font-size: 12.5px;">${this.escHtml(o.vendor_name)}</strong>
+              </div>
+              <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">
+                ${this.escHtml(o.source)} • ${this.escHtml(o.ref_date)} ${o.ref_doc ? `(${this.escHtml(o.ref_doc)})` : ''}
+              </div>
+            </div>
+            <div style="text-align: right; flex-shrink: 0;">
+              <div style="font-size: 13.5px; font-weight: 800;">${this.fmtInr(o.landed_rate)} <span style="font-size: 10.5px; font-weight: 600; color: var(--text-muted);">/${this.escHtml(o.unit || 'PCS')}</span></div>
+              <div style="font-size: 10.5px; color: var(--text-muted);">
+                ${o.diff_vs_l1_pct === 0 ? '<span style="color:#059669;font-weight:700;">Lowest (L1)</span>' : `+${o.diff_vs_l1_pct}% vs L1`} • Incl.GST ${this.fmtInr(o.incl_gst_rate)}
+              </div>
+              ${o.quote_id ? `<button type="button" class="btn-admin-action danger" style="margin-top: 4px; padding: 3px 8px; font-size: 11px;" onclick="app.deleteTallyQuote(${Number(o.quote_id)})">🗑️ Del</button>` : ''}
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    `).join('');
+  }
+
+  openAddTallyQuoteModal(prefillItem = '') {
+    document.getElementById('tq-item').value = prefillItem || (document.getElementById('tally-rate-search')?.value || '').trim();
+    document.getElementById('tq-vendor').value = '';
+    document.getElementById('tq-rate').value = '';
+    document.getElementById('tq-unit').value = 'PCS';
+    document.getElementById('tq-qty').value = '1';
+    document.getElementById('tq-disc').value = '0';
+    document.getElementById('tq-gst').value = '18';
+    document.getElementById('tq-freight').value = '0';
+    document.getElementById('tq-rfq').value = 'RFQ';
+    document.getElementById('tq-notes').value = '';
+    const errEl = document.getElementById('tq-error');
+    if (errEl) errEl.style.display = 'none';
+    const modal = document.getElementById('modal-add-tally-quote');
+    if (modal) modal.style.display = 'flex';
+  }
+
+  closeAddTallyQuoteModal() {
+    const modal = document.getElementById('modal-add-tally-quote');
+    if (modal) modal.style.display = 'none';
+  }
+
+  async submitTallyQuote() {
+    const errEl = document.getElementById('tq-error');
+    const btn = document.getElementById('btn-tq-save');
+    if (errEl) errEl.style.display = 'none';
+
+    const item_name = (document.getElementById('tq-item')?.value || '').trim();
+    const vendor_name = (document.getElementById('tq-vendor')?.value || '').trim();
+    const rate = Number(document.getElementById('tq-rate')?.value || 0);
+    if (!item_name || !vendor_name || !Number.isFinite(rate) || rate <= 0) {
+      if (errEl) {
+        errEl.innerText = '⚠️ Item Name, Vendor Name, and a valid positive Rate are required.';
+        errEl.style.display = 'block';
+      }
+      return;
+    }
+
+    const payload = {
+      item_name,
+      vendor_name,
+      rate,
+      unit: (document.getElementById('tq-unit')?.value || 'PCS').trim().toUpperCase(),
+      qty: Number(document.getElementById('tq-qty')?.value || 1) || 1,
+      disc_pct: Number(document.getElementById('tq-disc')?.value || 0) || 0,
+      gst_pct: Number(document.getElementById('tq-gst')?.value ?? 18),
+      freight: Number(document.getElementById('tq-freight')?.value || 0) || 0,
+      rfq_group: (document.getElementById('tq-rfq')?.value || 'RFQ').trim() || 'RFQ',
+      notes: (document.getElementById('tq-notes')?.value || '').trim()
+    };
+
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch(`${this.apiBase}/api/admin/tally/quotes`, {
+        method: 'POST',
+        headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      this.closeAddTallyQuoteModal();
+      this.switchTallyRatesSubtab('compare');
+    } catch (e) {
+      if (errEl) {
+        errEl.innerText = `⚠️ Failed to save quote: ${e?.message || 'Server error'}`;
+        errEl.style.display = 'block';
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async deleteTallyQuote(quoteId) {
+    if (!quoteId || !confirm('Delete this vendor quote?')) return;
+    try {
+      const res = await fetch(`${this.apiBase}/api/admin/tally/quotes/${encodeURIComponent(quoteId)}`, {
+        method: 'DELETE',
+        headers: this.getAuthHeaders()
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        throw new Error(d.error || `HTTP ${res.status}`);
+      }
+      this.loadTallyRatesView();
+    } catch (e) {
+      alert(`⚠️ Could not delete quote: ${e?.message || 'Server error'}`);
+    }
+  }
+
+  async openTallySourcePdf(sourceRef, btnEl) {
+    if (!sourceRef) return;
+    const prev = btnEl ? btnEl.innerText : '';
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.innerText = '⏳ Opening...';
+    }
+    try {
+      const res = await fetch(`${this.apiBase}/api/admin/tally/source-pdf?path=${encodeURIComponent(sourceRef)}`, {
+        headers: this.getAuthHeaders()
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        throw new Error(d.error || `HTTP ${res.status}`);
+      }
+      const blob = await res.blob();
+      const fileName = String(sourceRef).split(/[\\/]/).pop() || 'bill.pdf';
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = fileName;
+      a.target = '_blank';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => { try { URL.revokeObjectURL(blobUrl); } catch {} }, 30000);
+    } catch (e) {
+      alert(`⚠️ Could not open source bill: ${e?.message || 'File not found'}`);
+    } finally {
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.innerText = prev || '📄 Bill PDF';
+      }
     }
   }
 
